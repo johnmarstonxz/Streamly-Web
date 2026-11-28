@@ -535,7 +535,7 @@ function cover(title,h1,h2,seed){
   return 'data:image/svg+xml;utf8,'+encodeURIComponent(svg);
 }
 /* constants + state */
-const APP_VERSION='5.2';
+const APP_VERSION='5.3';
 const SPEEDS=[.5,.75,1,1.25,1.5,2];
 const FEEDS={foryou:'For you',trending:'Trending',ongoing:'Ongoing',movies:'Movies'};
 const FEEDCAT={foryou:'For you',trending:'Trending',ongoing:'Ongoing',movies:'Movies'};
@@ -1136,9 +1136,9 @@ function nextSeason(){
     if(t.dataset.u==='pick'){const s=ser(+t.dataset.id);if(!s.seasons[s.seasons.length-1].done){toast('Season '+s.seasons.length+' is not complete yet. Mark its last episode as final first.');return}m.remove();uploadForm('season',s)}});
 }
 /* real upload to the server (Backblaze) in resumable parts */
-function putPart(fileId,n,buf,sha,onP,safe){
+function putPart(fileId,n,buf,sha,onP){
   return new Promise((res,rej)=>{
-    const x=new XMLHttpRequest();x.open('PUT',API+'/api/upload/part?fileId='+encodeURIComponent(fileId)+'&n='+n+(safe?'&buf=1':''));
+    const x=new XMLHttpRequest();x.open('PUT',API+'/api/upload/part?fileId='+encodeURIComponent(fileId)+'&n='+n);
     x.setRequestHeader('Authorization','Bearer '+TOKEN);x.setRequestHeader('X-Sha1',sha);x.timeout=600000;
     x.upload.onprogress=e=>onP(e.loaded);
     x.onload=()=>{if(x.status===200)res();else{let j={};try{j=JSON.parse(x.responseText)}catch(e){}rej({status:x.status,error:j.error||'Part failed'})}};
@@ -1147,83 +1147,6 @@ function putPart(fileId,n,buf,sha,onP,safe){
 }
 const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
 /* ---------- MP4 inspection and fast-start fix (works on a local file or on a remote file read in pieces) ---------- */
-const mp4t4=(u8,o)=>String.fromCharCode(u8[o],u8[o+1],u8[o+2],u8[o+3]);
-async function mp4TopBoxes(rd,size){
-  const out=[];let p=0;
-  while(p+8<=size&&out.length<60){
-    const b=await rd(p,16);if(!b||b.byteLength<8)break;
-    const dv=new DataView(b),u8=new Uint8Array(b);let n=dv.getUint32(0),hs=8;
-    if(n===1&&b.byteLength>=16){n=Number(dv.getBigUint64(8));hs=16}else if(n===0)n=size-p;
-    if(n<hs||p+n>size)break;
-    out.push({t:mp4t4(u8,4),s:p,n,h:hs});p+=n;
-  }
-  return{boxes:out,end:p,frag:out.some(b=>b.t==='moof'),ok:out.length>0&&out.some(b=>b.t==='ftyp'||b.t==='moov'||b.t==='mdat')};
-}
-function mp4Kids(buf,s,e,fn){const dv=new DataView(buf),u8=new Uint8Array(buf);let o=s;while(o+8<=e){let n=dv.getUint32(o),h=8;if(n===1){n=Number(dv.getBigUint64(o+8));h=16}if(n<h||o+n>e)break;fn(mp4t4(u8,o+4),o+h,o+n);o+=n}}
-function mp4Info(buf){
-  const dv=new DataView(buf),u8=new Uint8Array(buf),info={dur:0,v:null,a:null};
-  mp4Kids(buf,8,buf.byteLength,(t,s,e)=>{
-    if(t==='mvhd'){const ver=u8[s];const ts=ver===1?dv.getUint32(s+20):dv.getUint32(s+12);const d=ver===1?Number(dv.getBigUint64(s+24)):dv.getUint32(s+16);info.dur=ts?d/ts:0}
-    if(t!=='trak')return;
-    mp4Kids(buf,s,e,(t2,s2,e2)=>{if(t2!=='mdia')return;let kind='';
-      mp4Kids(buf,s2,e2,(t3,s3,e3)=>{
-        if(t3==='hdlr')kind=mp4t4(u8,s3+8);
-        if(t3!=='minf')return;
-        mp4Kids(buf,s3,e3,(t4,s4,e4)=>{if(t4!=='stbl')return;
-          mp4Kids(buf,s4,e4,(t5,s5,e5)=>{if(t5!=='stsd')return;
-            const es=s5+8,fmt=mp4t4(u8,es+4);
-            if(kind==='vide'){
-              const v={fmt,prof:0};
-              mp4Kids(buf,es+86,Math.min(e5,es+dv.getUint32(es)),(t6,s6)=>{
-                if(t6==='avcC')v.prof=u8[s6+1];
-              });
-              info.v=v;
-            }else if(kind==='soun')info.a={fmt};
-          });
-        });
-      });
-    });
-  });
-  return info;
-}
-/* returns the facts about a video file: {fast,frag,dur,bitrate,v,a} or {ok:false} */
-async function mp4Inspect(rd,size){
-  try{
-    const r=await mp4TopBoxes(rd,size);if(!r.ok)return{ok:false};
-    const mb=r.boxes.find(b=>b.t==='moov'),di=r.boxes.findIndex(b=>b.t==='mdat'),mi=r.boxes.findIndex(b=>b.t==='moov');
-    const out={ok:true,fast:mi>=0&&(di<0||mi<di),frag:r.frag,boxes:r.boxes,v:null,a:null,dur:0,bitrate:0};
-    if(mb&&mb.n<=48*1048576){const info=mp4Info(await rd(mb.s,mb.n));out.v=info.v;out.a=info.a;out.dur=info.dur;out.bitrate=info.dur>0?size*8/info.dur:0}
-    return out;
-  }catch(e){return{ok:false}}
-}
-/* human readable problems of a video file (empty list = fine) */
-function mp4Problems(i,name){
-  const l=[];if(!i||!i.ok)return l;
-  const f=i.v&&i.v.fmt;
-  if(f==='hvc1'||f==='hev1'||f==='dvh1'||f==='dvhe')l.push('H.265 / HEVC video: many phones and browsers cannot play it');
-  else if(f==='av01')l.push('AV1 video: many phones cannot play it');
-  else if(f&&/^avc[13]$/.test(f)&&i.v.prof>=110)l.push('10-bit H.264 video: most phones cannot play it');
-  if(i.a&&/^(ac-3|ec-3|dtsc|dtsh|dtsl|mlpa)$/.test(i.a.fmt))l.push('Audio format '+i.a.fmt.toUpperCase()+': there may be no sound on phones');
-  if(i.bitrate>8e6)l.push('Very high bitrate ('+(i.bitrate/1e6).toFixed(1)+' Mbps): it will keep buffering on normal internet');
-  return l;
-}
-/* moves the "moov" box in front of the video data, so playing starts at once. Returns a new File (lazy, no big copy) or null */
-async function mp4FastStart(file,info){
-  const bx=info.boxes,mi=bx.findIndex(b=>b.t==='moov'),di=bx.findIndex(b=>b.t==='mdat');
-  if(mi<0||di<0||mi<di||info.frag)return null;
-  const mb=bx[mi];if(mb.n>64*1048576)return null;
-  const moov=await file.slice(mb.s,mb.s+mb.n).arrayBuffer(),dv=new DataView(moov),shift=mb.n;let bad=false;
-  const walk=(s,e,depth)=>mp4Kids(moov,s,e,(t,s2,e2)=>{
-    if(t==='cmov')bad=true;
-    if(t==='stco'){const c=dv.getUint32(s2+4);for(let k=0;k<c;k++){const o=s2+8+k*4,v=dv.getUint32(o)+shift;if(v>0xFFFFFFFF){bad=true;return}dv.setUint32(o,v)}}
-    else if(t==='co64'){const c=dv.getUint32(s2+4);for(let k=0;k<c;k++){const o=s2+8+k*8;dv.setBigUint64(o,dv.getBigUint64(o)+BigInt(shift))}}
-    else if(depth<6&&(t==='moov'||t==='trak'||t==='mdia'||t==='minf'||t==='stbl'||t==='edts'))walk(s2,e2,depth+1);
-  });
-  walk(8,moov.byteLength,0);
-  if(bad)return null;
-  const parts=[file.slice(0,bx[di].s),moov,file.slice(bx[di].s,mb.s),file.slice(mb.s+mb.n)];
-  return new File(parts,file.name,{type:file.type||'video/mp4'});
-}
 async function uploadFile(file,onProgress){
   const rk='strm.up.'+file.name+'.'+file.size;let st=store.get(rk,null),have=[];
   if(st){try{have=await api('/api/upload/parts?fileId='+encodeURIComponent(st.fileId))}catch(e){if(e&&e.offline)throw e;st=null;have=[]}}
@@ -1243,7 +1166,7 @@ async function uploadFile(file,onProgress){
         if(ex&&ex.sha1===sha){sha1s[i]=sha;loaded[i]=blob.size;report();continue}
         let ok=false,lastErr=null;
         for(let t=0;t<6&&!ok&&!fail;t++){
-          try{await putPart(st.fileId,n,blob,sha,l=>{loaded[i]=l;report()},t>0);ok=true}
+          try{await putPart(st.fileId,n,blob,sha,l=>{loaded[i]=l;report()});ok=true}
           catch(e){lastErr=e;if(e&&e.status===403){kick();throw e}if(e&&e.status&&e.status<500&&e.status!==408)throw e;await new Promise(r=>setTimeout(r,2000*(t+1)))}
         }
         if(!ok)throw lastErr||{error:'Upload failed'};
@@ -1384,21 +1307,7 @@ function uploadForm(mode,sr,ctx){
     try{
       const groups=[],byFile=new Map();
       U.langs.forEach(l=>{const f=U.fm[l];let g=byFile.get(f.file);if(!g){g={file:f.file,fq:f.fq,tracks:[]};byFile.set(f.file,g);groups.push(g)}g.tracks.push({lang:l,idx:f.track||0})});
-      // look inside every video first: move the info block to the front (so playing starts at once) and warn about formats phones cannot play
-      const warns=[];
-      for(const g of groups){
-        if(/\.mkv$/i.test(g.file.name)){warns.push(g.file.name+': MKV is not a format phones play directly');continue}
-        if(!/\.(mp4|m4v|mov)$/i.test(g.file.name))continue;
-        prog(0,'Checking '+g.file.name+'…');
-        const rd=(a,l)=>g.file.slice(a,a+l).arrayBuffer(),info=await mp4Inspect(rd,g.file.size);
-        if(info.ok&&!info.fast&&!info.frag){const fx=await mp4FastStart(g.file,info);if(fx){g.file=fx;toast('Optimised for fast start')}else warns.push(g.file.name+': the video info is at the end of the file and could not be moved')}
-        mp4Problems(info).forEach(x=>warns.push(g.file.name+': '+x));
-      }
-      if(warns.length){
-        const v=await ctrDialog({title:'This video may not play well',text:warns.slice(0,4).map(esc).join('<br><br>')+'<br><br>For the best result convert it to MP4 (H.264 video + AAC audio) before uploading.',buttons:[{t:'Upload anyway',primary:true},{t:'Cancel'}]});
-        if(v!==0){U.busy=false,UPSTATE.on=false;draw();return}
-      }
-      const all=groups.reduce((a,g)=>a+g.file.size,0);let done=0;const t0=Date.now();
+      const all=total();let done=0;const t0=Date.now();
       for(const g of groups){
         const r=await uploadFile(g.file,loaded=>{const x=done+loaded,sp=x/Math.max(1,(Date.now()-t0)/1000);prog(Math.min(99,x/all*100),`Uploading ${g.tracks.map(t=>t.lang).join(' + ')} ${g.fq}p · ${mb(x)} / ${mb(all)} MB · ${(sp/1048576*8).toFixed(1)} Mbps`)});
         g.name=r.name;done+=g.file.size;
@@ -1590,39 +1499,9 @@ async function resolveSrc(){
   const f=epObj(cur(),D.s,D.n).files[D.lang][PL.q];if(!f)return'';
   return API+'/api/video?f='+encodeURIComponent(f.name)+'&t='+encodeURIComponent(TOKEN);
 }
-async function remoteMp4(name){
-  const base=API+'/api/video?f='+encodeURIComponent(name)+'&t='+encodeURIComponent(TOKEN);let n=0;
-  const get=(a,l)=>fetch(base+'&x='+(++n)+Date.now(),{cache:'no-store',headers:{Range:'bytes='+a+'-'+(a+l-1)}});
-  const r0=await get(0,16),m=/\/(\d+)$/.exec(r0.headers.get('Content-Range')||'');await r0.arrayBuffer();if(!m)return null;
-  const size=+m[1],rd=async(a,l)=>(await get(a,l)).arrayBuffer();
-  return mp4Inspect(rd,size);
-}
-async function diagStuck(){
-  let text='This episode is not loading. Please check your internet connection and try again in a moment.';
-  try{
-    const ep=epObj(cur(),D.s,D.n),f=((ep&&ep.files||{})[D.lang]||{})[PL.q];
-    if(f&&f.name&&S.mode==='dev'){
-      const i=await remoteMp4(f.name),pr=mp4Problems(i);
-      if(i&&i.ok&&!i.fast&&!i.frag)pr.unshift('The video info is at the end of the file, so the video cannot start quickly');
-      if(i&&!i.ok)pr.push('The file is not a normal MP4 video');
-      if(pr.length)text='Only you can see this:<br><br>'+pr.map(esc).join('<br><br>')+'<br><br>Convert it to MP4 (H.264 + AAC) and upload the episode again.';
-    }
-  }catch(e){}
-  await ctrDialog({title:'This episode cannot start',text,buttons:[{t:'OK',primary:true}]});
-}
-function armWatch(resumeAt,play,attempt){
-  clearTimeout(PL.wd);
-  PL.wd=setTimeout(async()=>{
-    const v=V();if(!v||!D||v.readyState>=2||v.error)return;
-    if(attempt<1){toast('Still loading. Trying again…');await setSrc(v.currentTime||resumeAt||0,play,'Trying again…',attempt+1);return}
-    hideBuf();diagStuck();
-  },attempt<1?14000:18000);
-}
-async function setSrc(resumeAt,play,msg,attempt=0){
+async function setSrc(resumeAt,play,msg){
   const v=V();if(!v)return;const st0=$('#stage');st0&&st0.classList.remove('vready');showBuf(msg||'Loading…');
-  let url=await resolveSrc();if(!V()||!url){hideBuf();return}
-  if(attempt>0&&/^https?:/.test(url))url+=(url.includes('?')?'&':'?')+'r='+attempt+Date.now();
-  armWatch(resumeAt,play,attempt);
+  const url=await resolveSrc();if(!V()||!url){hideBuf();return}
   v.src=url;v.volume=S.set.volume;v.muted=false;v.defaultPlaybackRate=PL.base;v.playbackRate=PL.base;
   v.addEventListener('loadedmetadata',()=>{if(resumeAt)try{v.currentTime=resumeAt}catch(e){}v.playbackRate=PL.base;if(play)v.play().catch(()=>{})},{once:true});
 }
