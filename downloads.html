@@ -48,8 +48,6 @@ const ITEMS=[
  {id:'android',ico:'🤖',name:'Android phone or tablet',file:'Streamly-Android.apk',btn:'Download APK',note:'Open the file when it finishes. If Android asks, allow installs from this browser. If Play Protect warns you, choose Install anyway.'},
  {id:'ios',ico:'📱',name:'iPhone and iPad',file:null,btn:'How to install',note:'Open this page in Safari, tap the Share button, then Add to Home Screen. Streamly then opens full screen like a normal app.',extra:{label:'Advanced: iPhone app file (.ipa)',file:'Streamly-iOS-unsigned.ipa',text:'This file is not signed by Apple. To use it, install it with a sideloading tool such as AltStore or Sideloadly using your Apple ID. For an easy install, use Add to Home Screen above.'}},
  {id:'win',ico:'🪟',name:'Windows laptop or desktop',file:'Streamly-Windows-Setup.exe',btn:'Download for Windows',note:'Run the file. If Windows protected your PC appears, choose More info, then Run anyway.'},
- {id:'macarm',ico:'💻',name:'Mac with Apple chip (M1, M2, M3, M4)',file:'Streamly-Mac-arm64.dmg',btn:'Download for Mac',note:'Open the file and drag Streamly into Applications. The first time, right click the app and choose Open. If it says damaged, run xattr -cr /Applications/Streamly.app in Terminal.'},
- {id:'macintel',ico:'🖥️',name:'Mac with Intel chip',file:'Streamly-Mac-x64.dmg',btn:'Download for Intel Mac',note:'Same steps as the Apple chip version.'},
  {id:'linux',ico:'🐧',name:'Linux',file:'Streamly-Linux.AppImage',btn:'Download for Linux',note:'Right click the file, allow executing, then open it.'}
 ];
 const web={id:'web',ico:'🌐',name:'Use it in your browser',file:null,btn:'Open Streamly',note:'No download needed. In Chrome or Edge you can also install it from the address bar.'};
@@ -59,7 +57,7 @@ function card(it,rec){
   const extra=it.extra?`<details><summary>${esc(it.extra.label)}</summary><p>${esc(it.extra.text)}</p><p><a class="btn alt" href="${REL_PAGE}" data-file="${it.extra.file}">Download .ipa</a></p></details>`:'';
   return `<div class="card ${rec?'rec':''}"><div class="ico">${it.ico||'📱'}</div><div class="info">${rec?'<span class="tag">Recommended for your device</span>':''}<b>${esc(it.name)}</b><small>${esc(it.note)}</small></div>${link}${extra}</div>`;
 }
-let recId=isAndroid?'android':isIOS?'ios':isWin?'win':isMac?'macarm':isLinux?'linux':'web';
+let recId=isAndroid?'android':isIOS?'ios':isWin?'win':isLinux?'linux':'web';
 const rec=ITEMS.find(i=>i.id===recId)||web;
 document.getElementById('rec').innerHTML=card(rec,true);
 document.getElementById('list').innerHTML=[...ITEMS.filter(i=>i.id!==rec.id),web].map(i=>card(i,false)).join('');

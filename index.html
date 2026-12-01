@@ -539,7 +539,7 @@ function cover(title,h1,h2,seed){
   return 'data:image/svg+xml;utf8,'+encodeURIComponent(svg);
 }
 /* constants + state */
-const APP_VERSION='5.7';
+const APP_VERSION='5.8';
 const SPEEDS=[.5,.75,1,1.25,1.5,2];
 const FEEDS={foryou:'For you',trending:'Trending',ongoing:'Ongoing',movies:'Movies'};
 const FEEDCAT={foryou:'For you',trending:'Trending',ongoing:'Ongoing',movies:'Movies'};
@@ -857,7 +857,8 @@ function go(t){
   ({home:drawHome,playlist:drawPlaylist,downloads:drawDownloads,chats:drawChats,me:drawMe,upload:drawUpload})[t]();
   drawNav();popAnim(c,'pa2');
 }
-const card=(s,badge='')=>`<div class="card" data-act="open" data-id="${s.id}"><div class="cv"><img src="${s.cover}" alt="" loading="lazy" decoding="async"><span class="lg">${esc((S.lang&&(s.langs||[]).includes(S.lang))?S.lang:(s.langs||[''])[0])}</span>${badge}</div><p>${esc(s.title)}</p></div>`;
+const langTag=s=>{const ls=(s.langs||[]).filter(l=>l&&l!=='Japanese');if(ls.length>1)return ls.map(l=>l.slice(0,3)).join('/');return(S.lang&&(s.langs||[]).includes(S.lang))?S.lang:(s.langs||[''])[0]};
+const card=(s,badge='')=>`<div class="card" data-act="open" data-id="${s.id}"><div class="cv"><img src="${s.cover}" alt="" loading="lazy" decoding="async"><span class="lg">${esc(langTag(s))}</span>${badge}</div><p>${esc(s.title)}</p></div>`;
 const THUMBS=(()=>{const o=store.get('strm.thumbs',{});return o&&typeof o==='object'?o:{}})();
 let thumbT=0;const saveThumbs=()=>{clearTimeout(thumbT);thumbT=setTimeout(()=>{try{store.set('strm.thumbs',THUMBS)}catch(e){}},1500)};
 const coverId=im=>{const cv=im&&im.closest&&im.closest('.cv');return cv&&cv.parentElement&&cv.parentElement.dataset?cv.parentElement.dataset.id:null};
@@ -1310,7 +1311,7 @@ function uploadForm(mode,sr,ctx){
     ${U.langs.map(l=>{const f=U.fm[l];return`<div class="frow"><div><b>${l}</b><small>${f?(f.fq?f.fq+'p':'quality unknown')+' · '+(f.mx?'audio '+(f.track+1)+' of ':'')+mb(f.file.size)+' MB · '+esc(f.file.name):'No file chosen yet'}</small></div>${f&&f.mx?'':`<button data-u="pf" data-l="${l}">${f?'Change':'Choose file'}</button>`}</div>${f&&!f.fq?`<div class="qrow" style="margin:-2px 0 6px">${[1080,720,480,360].map(q=>`<button class="qc" data-u="fq" data-l="${l}" data-v="${q}">${q}p</button>`).join('')}</div>`:''}<div style="height:12px"></div>`}).join('')}
     ${U.langs.length?`<div class="orig">Total to upload: ${mb(total())} MB</div>`:''}
     ${mode==='file'?'':`<label class="fl">Category</label><div class="qrow">${catChips(U.cats)}</div>${feedOk()?'':'<div class="orig" style="color:#ff9a82">Pick at least one category.</div>'}
-    <label class="fl">Upload settings</label><div class="box"><div class="row" data-u="tg"><span>Last episode of this season</span><i class="sw ${U.final?'on':''}"></i></div>${mode==='new'?`<div style="padding:0 14px 14px"><div class="orig" style="margin:4px 0 6px">Star text (shown instead of views)</div><input class="inp" id="ust" maxlength="100" placeholder="Optional, up to 100 letters" value="${esc(U.star)}"></div>`:''}</div>`}
+    <label class="fl">Upload settings</label><div class="box">${mode==='ep'||mode==='season'?`<div class="row" data-u="addl"><span>Additional language</span><em>${U.langs[0]!==first?esc(U.langs[0]):'None'} ›</em></div>`:''}<div class="row" data-u="tg"><span>Last episode of this season</span><i class="sw ${U.final?'on':''}"></i></div>${mode==='new'?`<div style="padding:0 14px 14px"><div class="orig" style="margin:4px 0 6px">Star text (shown instead of views)</div><input class="inp" id="ust" maxlength="100" placeholder="Optional, up to 100 letters" value="${esc(U.star)}"></div>`:''}</div>`}
     <div class="prog" style="display:${U.busy?'block':'none'}"><div class="bar"><i style="width:${U.pct}%"></i></div><small class="sub" id="upm" style="padding:0">${esc(U.msg)}</small></div>
     ${U.err?`<div class="err" style="margin-top:12px">${esc(U.err)}</div>`:''}
     <button class="cta" style="width:100%;margin-top:22px" data-u="go" ${ok()&&!U.busy?'':'disabled'}>${U.busy?'Uploading… keep the app open':'Upload'}</button>`;
@@ -1387,6 +1388,12 @@ function uploadForm(mode,sr,ctx){
     else if(u==='mxq'){U.mx.fq=+t.dataset.v;syncMx();draw()}
     else if(u==='fq'){U.fm[t.dataset.l].fq=+t.dataset.v;draw()}
     else if(u==='lg'){setLangOne(t.dataset.v);draw()}
+    else if(u==='addl'){
+      sheet('Additional language',[{t:'None (same as '+first+')',v:'',on:U.langs[0]===first},...pool().filter(l=>l!==first).map(l=>({t:l,v:l,on:U.langs[0]===l})),{t:'Other language…',v:'__o'}],it=>{
+        if(it.v==='__o'){ask('Language name','',v=>{const l=cleanLang(v);if(!l)return;if(!LANGS.includes(l)&&!U.custom.includes(l))U.custom.push(l);setLangOne(l);draw()},20);return}
+        setLangOne(it.v||first);draw();if(it.v)toast((mode==='ep'?'Episode '+nNo:'Season '+sNo)+' will be added in '+it.v);
+      },'Use this when the next episodes are in another language. They continue the numbering, then choose the file below.');
+    }
     else if(u==='pickcover')$('#cf',m).click();
     else if(u==='autocover'){const tt=U.title.trim();if(!tt){toast('Type the title first');return}U.cover=cover(tt,(tt.length*47)%360,(tt.length*91+120)%360,tt.length*13+7);U.coverNew=true;draw()}
     else if(u==='cat'){const v=t.dataset.v;U.cats=U.cats.includes(v)?U.cats.filter(x=>x!==v):[...U.cats,v];draw()}
