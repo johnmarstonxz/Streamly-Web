@@ -473,7 +473,8 @@ const $=(s,r=document)=>r.querySelector(s);
 const $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const el=h=>{const t=document.createElement('template');t.innerHTML=h.trim();return t.content.firstElementChild};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
+var bkT=0;const BKK={'strm.set':1,'strm.hist':1,'strm.pl':1};
+const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}if(BKK[k]&&!bkT)bkT=setTimeout(bkSend,15000)},del(k){try{localStorage.removeItem(k)}catch(e){}}};
 const app=$('#app'),root=$('#root');
 /* VIDEO DOWNLOADS: false = switched off everywhere. To bring downloads back change this to true. */
 const DL_ON=false;
@@ -538,22 +539,40 @@ function cover(title,h1,h2,seed){
   return 'data:image/svg+xml;utf8,'+encodeURIComponent(svg);
 }
 /* constants + state */
-const APP_VERSION='5.5';
+const APP_VERSION='5.7';
 const SPEEDS=[.5,.75,1,1.25,1.5,2];
 const FEEDS={foryou:'For you',trending:'Trending',ongoing:'Ongoing',movies:'Movies'};
 const FEEDCAT={foryou:'For you',trending:'Trending',ongoing:'Ongoing',movies:'Movies'};
 const inCat=(s,c)=>(s.cats||[]).includes(c)||(c==='Movies'&&(s.cats||[]).includes('Movie'))||(c==='For you'&&(s.cats||[]).includes('Fan Dub'));
 const normCats=a=>[...new Set((a||[]).map(c=>c==='Movie'?'Movies':c).filter(c=>Object.values(FEEDCAT).includes(c)))];
 const FEEDCATS=Object.values(FEEDCAT);
-const RATIOS=[['orig','Original','Default'],['16:9','16:9','No stretching'],['4:3','4:3',''],['21:9','21:9','Cinema'],['fill','Fill screen','Crops the edges']];
+const RATIOS=[['orig','Original','Default'],['16:9','16:9','Fills 16:9'],['4:3','4:3',''],['21:9','21:9','Cinema'],['fill','Fill screen','Crops the edges']];
 const ratioLabel=r=>(RATIOS.find(x=>x[0]===r)||RATIOS[0])[1];
 const GENRES=[];
 const LANGS=['Hindi','English'];
 const FLANGS=['Hindi','English'];
 const DEF={accent:'#8b5cf6',theme:'dynamic',textSize:1,anim:true,mblur:0,glow:true,defQ:'Auto',speed:1,holdSpeed:2,autoNext:true,dlQ:'ask',smooth:true,dataSaver:false,hw:true,name:'Guest',photo:'',ratio:'orig',volume:1,subLang:'',hue:265};
+try{if(localStorage.getItem('strm.tok')!==null&&localStorage.getItem('strm.rs')===null)localStorage.setItem('strm.rs','true')}catch(e){}
 const S={kind:null,mode:'customer',tab:'home',feed:'foryou',q:'',set:Object.assign({},DEF,store.get('strm.set',{})),series:store.get('strm.cat5',[]),playlist:store.get('strm.pl',[]),downloads:store.get('strm.dl',[]),unread:0};
 const saveSet=()=>store.set('strm.set',S.set);
 if(S.set.rv!==54){S.set.ratio='orig';S.set.rv=54;saveSet()}
+/* a copy of your settings, history and watchlist is kept on the server, so nothing is lost if the app has to be installed again */
+function bkSend(){bkT=0;try{if(!TOKEN||!navigator.onLine||store.get('strm.rs',null)!==true)return;const st=Object.assign({},S.set);delete st.photo;delete st.name;api('/api/mydata',{json:{data:JSON.stringify({v:1,set:st,hist:store.get('strm.hist',[]),pl:S.playlist})}}).catch(()=>{})}catch(e){}}
+async function restoreData(){
+  if(!TOKEN||store.get('strm.rs',null)===true)return;
+  store.set('strm.rs',false);
+  try{
+    const r=await api('/api/mydata');
+    if(r&&r.data){
+      const d=JSON.parse(r.data);
+      if(d&&d.set)S.set=Object.assign({},DEF,d.set,{name:S.set.name,photo:S.set.photo,rv:54});
+      if(d&&Array.isArray(d.hist))store.set('strm.hist',d.hist);
+      if(d&&Array.isArray(d.pl)){S.playlist=d.pl;store.set('strm.pl',d.pl)}
+      saveSet();applySettings();PL.ratio=S.set.ratio||'orig';refreshView();
+    }
+    store.set('strm.rs',true);
+  }catch(e){}
+}
 if(!store.get('strm.animfix',0)){store.set('strm.animfix',1);try{if(matchMedia('(prefers-reduced-motion: reduce)').matches){S.set.anim=true;saveSet()}}catch(e){}}
 S.lang=store.get('strm.lang','');if(S.lang==='Japanese'){S.lang='';store.set('strm.lang','')}
 function homeLangs(){const x=[...FLANGS];S.series.forEach(s=>(s.langs||[]).forEach(l=>{if(l&&l!=='Japanese'&&!x.includes(l))x.push(l)}));return x}
@@ -722,7 +741,7 @@ function renderGate(msg){
     try{
       const r=await api('/api/login',{json:{key:v,device:DEVICE,dname:DEVNAME},noauth:true});
       TOKEN=r.token;lockUntil=0;store.del('strm.lockUntil');store.set('strm.tok',TOKEN);store.set('strm.unlock',{kind:r.kind,mask:r.mask,tag:r.tag||''});S.kind=r.kind;S.tag=r.tag||'';S.mode=r.kind==='dev'?store.get('strm.mode','dev'):'customer';
-      renderMain();startBg();initProfile();
+      renderMain();startBg();initProfile();restoreData();
     }catch(e){
       if(e.offline)err.textContent='Cannot reach the server. Check the address and your internet.';
       else if(e.error==='deactivated')err.textContent='This key was deactivated by the developer.';
@@ -1017,7 +1036,7 @@ function drawMe(){
     if(ty==='info')return`<div class="row" style="cursor:default"><span>${t}</span><em>${k==='_ver'?'Streamly '+APP_VERSION:mb(S.downloads.reduce((a,d)=>a+d.got,0))+' MB'}</em></div>`;
     return`<div class="row act" data-act="act" data-k="${k}"><span>${t}</span></div>`}).join('')}</div></div>`).join('');
   $('#content').innerHTML=`<h2 class="pt">Me</h2><div class="prof"><div class="avatar" data-act="photo">${st.photo?`<img src="${st.photo}" alt="">`:esc((st.name||'?')[0].toUpperCase())}</div><div class="n"><b>${esc(st.name)}</b><small>${S.mode==='dev'?'Developer mode':(S.tag==='friend'?'Friend Mode':'Customer Mode')}</small></div><button class="tag" data-act="editname">Edit name</button></div><input type="file" id="photoin" accept="image/*" hidden>
-  <div class="grp"><h4>Account</h4><div class="box">${(NATIVE||typeof Notification!=='undefined')?`<div class="row" data-act="notif"><span>Notifications</span><em>${NATIVE?(store.get('strm.notifOk',null)===true?'On':(store.get('strm.notifOk',null)===false?'Off':'Turn on')):(Notification.permission==='granted'?'On':(Notification.permission==='denied'?'Blocked':'Turn on'))} ›</em></div>`:''}${isAndroidApp()?`<div class="row" data-act="bg"><span>Run in background</span><em>${store.get('strm.bgOn',false)?'On':'Off'} ›</em></div>`:''}${(isApp()&&DL_ON)?`<div class="row" data-act="stor"><span>Storage for downloads</span><em>${store.get('strm.dlOk',false)?'On':'Off'} ›</em></div>`:''}<div class="row" data-act="hist"><span>History</span><em>Continue watching ›</em></div><div class="row" data-act="photo"><span>Profile photo</span><em>Change ›</em></div>${S.kind==='dev'?`<div class="row" data-act="mode"><span>Developer mode</span><i class="sw ${S.mode==='dev'?'on':''}"></i></div>`:''}${(S.kind==='manager'&&S.mode!=='dev')?`<div class="row" data-act="ckeys"><span>Control keys</span><em>Manage ›</em></div>`:''}<div class="row" data-act="hub"><span>Download the app</span><em>All devices &rsaquo;</em></div><div class="row" style="cursor:default"><span>Access key</span><em>${esc(un.mask||'')}</em></div></div></div>${S.mode==='dev'?`<div class="grp"><h4>Developer tools</h4><div class="box"><div class="row" data-act="ckeys"><span>Control keys</span><em>Manage &rsaquo;</em></div><div class="row" data-act="devs"><span>Devices</span><em>Manage &rsaquo;</em></div><div class="row" data-act="dstorage"><span>Server storage</span><em>Check ›</em></div><div class="row act" data-act="dclean"><span>Cancel unfinished uploads</span></div></div></div>`:''}${grp}<div class="grp"><div class="box"><div class="row act" data-act="logout"><span>Logout</span></div></div></div><div style="height:24px"></div>`;
+  <div class="grp"><h4>Account</h4><div class="box">${(NATIVE||typeof Notification!=='undefined')?`<div class="row" data-act="notif"><span>Notifications</span><em>${NATIVE?(store.get('strm.notifOk',null)===true?'On':(store.get('strm.notifOk',null)===false?'Off':'Turn on')):(Notification.permission==='granted'?'On':(Notification.permission==='denied'?'Blocked':'Turn on'))} ›</em></div>`:''}${isAndroidApp()?`<div class="row" data-act="bg"><span>Run in background</span><em>${store.get('strm.bgOn',false)?'On':'Off'} ›</em></div>`:''}${(isApp()&&DL_ON)?`<div class="row" data-act="stor"><span>Storage for downloads</span><em>${store.get('strm.dlOk',false)?'On':'Off'} ›</em></div>`:''}<div class="row" data-act="hist"><span>History</span><em>Continue watching ›</em></div><div class="row" data-act="photo"><span>Profile photo</span><em>Change ›</em></div>${S.kind==='dev'?`<div class="row" data-act="mode"><span>Developer mode</span><i class="sw ${S.mode==='dev'?'on':''}"></i></div>`:''}${(S.kind==='manager'&&S.mode!=='dev')?`<div class="row" data-act="ckeys"><span>Control keys</span><em>Manage ›</em></div>`:''}<div class="row" data-act="hub"><span>Download the app</span><em>All devices &rsaquo;</em></div><div class="row" style="cursor:default"><span>Access key</span><em>${esc(un.mask||'')}</em></div></div></div>${S.mode==='dev'?`<div class="grp"><h4>Developer tools</h4><div class="box"><div class="row" data-act="ckeys"><span>Control keys</span><em>Manage &rsaquo;</em></div><div class="row" data-act="devs"><span>Devices</span><em>Manage &rsaquo;</em></div><div class="row" data-act="dstorage"><span>Server storage</span><em>Check ›</em></div><div class="row" data-act="notifchk"><span>Notification check</span><em>Test ›</em></div><div class="row act" data-act="dclean"><span>Cancel unfinished uploads</span></div></div></div>`:''}${grp}<div class="grp"><div class="box"><div class="row act" data-act="logout"><span>Logout</span></div></div></div><div style="height:24px"></div>`;
   if(isAndroidApp())bgRefresh();
 }
 /* ---------- developer: upload / manage / delete ---------- */
@@ -1158,22 +1177,25 @@ async function uploadFile(file,onProgress){
   const rk='strm.up.'+file.name+'.'+file.size;let st=store.get(rk,null),have=[];
   if(st){try{have=await api('/api/upload/parts?fileId='+encodeURIComponent(st.fileId))}catch(e){if(e&&e.offline)throw e;st=null;have=[]}}
   if(!st){const r=await api('/api/upload/start',{json:{name:file.name,size:file.size}});st={fileId:r.fileId,fileName:r.fileName};store.set(rk,st);have=[]}
-  // bigger parts, and 3 parts travel at the same time, so the connection is never left waiting
-  const CHN=file.size<=8388608?5000000:Math.max(5000000,Math.min(16777216,Math.ceil(file.size/4/1048576)*1048576));
+  // 8 MB parts (a part that has to be sent again costs little), 4 parts travel at the same time and the next part is checked while the others upload
+  const CHN=file.size<=8388608?5000000:8388608,LN=4;
   const total=Math.ceil(file.size/CHN),sha1s=new Array(total),loaded=new Array(total).fill(0);
-  const report=()=>onProgress(loaded.reduce((a,b)=>a+b,0));
+  let shown=0;
+  const report=()=>{const sum=Math.min(file.size,loaded.reduce((a,b)=>a+b,0));if(sum>shown)shown=sum;onProgress(shown)};
+  const hs=new Map();
+  const hashOf=i=>{if(i>=total)return null;if(!hs.has(i)){const pr=(async()=>hex(await crypto.subtle.digest('SHA-1',await file.slice(i*CHN,(i+1)*CHN).arrayBuffer())))();pr.catch(()=>{});hs.set(i,pr)}return hs.get(i)};
   let next=0,fail=null;
   const lane=async()=>{
     while(!fail){
       const i=next++;if(i>=total)return;
       const n=i+1,blob=file.slice(i*CHN,(i+1)*CHN);
       try{
-        const sha=hex(await crypto.subtle.digest('SHA-1',await blob.arrayBuffer()));
+        const sha=await hashOf(i);hs.delete(i);hashOf(i+LN);
         const ex=have.find(p=>p.n===n);
         if(ex&&ex.sha1===sha){sha1s[i]=sha;loaded[i]=blob.size;report();continue}
         let ok=false,lastErr=null;
         for(let t=0;t<6&&!ok&&!fail;t++){
-          try{await putPart(st.fileId,n,blob,sha,l=>{loaded[i]=l;report()});ok=true}
+          try{await putPart(st.fileId,n,blob,sha,l=>{if(l>loaded[i]){loaded[i]=l;report()}});ok=true}
           catch(e){lastErr=e;if(e&&e.status===403){kick();throw e}if(e&&e.status&&e.status<500&&e.status!==408)throw e;await new Promise(r=>setTimeout(r,2000*(t+1)))}
         }
         if(!ok)throw lastErr||{error:'Upload failed'};
@@ -1181,7 +1203,7 @@ async function uploadFile(file,onProgress){
       }catch(e){fail=fail||e;return}
     }
   };
-  await Promise.all(Array.from({length:Math.min(3,total)},lane));
+  await Promise.all(Array.from({length:Math.min(LN,total)},lane));
   if(fail)throw fail;
   await api('/api/upload/finish',{json:{fileId:st.fileId,sha1s}});store.del(rk);
   return{name:st.fileName};
@@ -1261,7 +1283,7 @@ const CLOUD_MSG='The cloud converter is not set up yet, so this file cannot be p
 async function encOk(){try{const j=await api('/api/ping',{noauth:true});return typeof j.enc==='boolean'?j.enc:null}catch(e){return null}}
 function uploadForm(mode,sr,ctx){
   const sNo=mode==='new'?1:mode==='season'?sr.seasons.length+1:mode==='ep'?sr.seasons.length:ctx.s;
-  const nNo=mode==='new'||mode==='season'?1:mode==='ep'?sr.seasons[sr.seasons.length-1].eps.reduce((a,e)=>Math.max(a,e.n),0)+1:ctx.n;
+  const nNo=mode==='new'||mode==='season'?1:mode==='ep'?(()=>{const have=new Set(sr.seasons[sr.seasons.length-1].eps.map(e=>e.n));let k=1;while(have.has(k))k++;return k})():ctx.n;
   const WANT=[720];
   const first0=(sr&&sr.langs&&sr.langs.find(l=>LANGS.includes(l)))||'Hindi';
   const ep0=mode==='file'&&sr?epObj(sr,ctx.s,ctx.n):null;const first=(ep0&&epLangs(ep0)[0])||first0;
@@ -1337,7 +1359,7 @@ function uploadForm(mode,sr,ctx){
     if(mode==='new'){data={title:U.title.trim(),year:new Date().getFullYear(),by:S.set.name||'Developer',langs:[...U.langs],cats:U.cats,seasons:[{eps:[mkEp(1)],done:U.final}]};if(U.star.trim())data.star=U.star.trim().slice(0,100);cv=U.cover}
     else{
       const fresh=(await api('/api/catalog')).find(x=>x.id===id)||sr;data=clone(fresh);['id','ts','views','cover'].forEach(k=>delete data[k]);
-      if(mode==='ep'){const se=data.seasons[sNo-1];se.eps.push(mkEp(nNo));if(U.final)se.done=true}
+      if(mode==='ep'){const se=data.seasons[sNo-1];se.eps.push(mkEp(nNo));se.eps.sort((a,b)=>a.n-b.n);if(U.final)se.done=true}
       else if(mode==='season')data.seasons.push({eps:[mkEp(1)],done:U.final});
       else{const e=data.seasons[sNo-1].eps.find(x=>x.n===nNo);e.files=e.files||{};Object.keys(epFiles).forEach(l=>{e.files[l]=Object.assign(e.files[l]||{},epFiles[l])});if(epSrcs.length)e.srcs=(e.srcs||[]).concat(epSrcs);if(Object.keys(lbl).length)e.labels=Object.assign(e.labels||{},lbl);e.want=WANT}
       data.langs=data.langs||[];U.langs.forEach(l=>{if(!data.langs.includes(l))data.langs.push(l)});
@@ -1378,6 +1400,31 @@ function keysModal(){
   m.addEventListener('click',async e=>{const t=e.target.closest('[data-u]');if(!t)return;if(t.dataset.u==='x'){m.remove();return}
     if(t.dataset.u==='free'){try{await api('/api/keys/'+t.dataset.h+'/free',{method:'POST'});toast('Device logged out. The key can be used on a new device now.');draw()}catch(er){toast((er&&er.error)||'Failed')}return}
     const on=t.dataset.a==='1';try{await api('/api/keys/'+t.dataset.h,{json:{active:on?0:1}});toast(on?'Key deactivated. That user is signed out.':'Key activated');draw()}catch(er){toast((er&&er.error)||'Failed')}});
+}
+async function notifCheck(){
+  const m=modal('Notification check'),b=$('.mbody',m);
+  const row=(a,c)=>`<div class="row" style="cursor:default"><span>${a}</span><em style="white-space:normal;text-align:right">${esc(String(c))}</em></div>`;
+  const run=async()=>{
+    b.innerHTML='<p class="sub" style="padding:0 0 12px">Checking…</p>';
+    const L=[];
+    if(!NATIVE){b.innerHTML='<p class="sub">Open this in the Android app.</p>';return}
+    let perm='unknown';try{const r=await NP('PushNotifications','checkPermissions');perm=(r&&r.receive)||'unknown'}catch(e){perm='error'}
+    L.push(['Phone permission',perm==='granted'?'Allowed':perm]);
+    L.push(['Notifications switch in Me',store.get('strm.notifOk',null)===true?'On':'Off']);
+    L.push(['Phone address (token)',store.get('strm.pushTok','')?'Yes':'No']);
+    const pe=store.get('strm.pushErr','');if(pe)L.push(['Phone error',pe]);
+    let sv=null;try{sv=await api('/api/ping',{noauth:true})}catch(e){}
+    L.push(['Server push (Firebase)',sv?(sv.push?'On':'OFF: the Firebase key is missing on the server'):'Server not reachable']);
+    let t=null;try{t=await api('/api/push/test',{method:'POST'})}catch(e){t={error:(e&&e.error)||'failed'}}
+    if(t&&t.devices!==undefined)L.push(['Phones saved on the server for this key',t.devices]);
+    if(t&&t.error)L.push(['Test error',t.error]);
+    if(t&&t.res)t.res.forEach((x,i)=>L.push(['Test to phone '+(i+1),x.s===200?'Sent. A notification should appear now.':'Firebase said '+x.s+' '+(x.e||'')]));
+    b.innerHTML=`<div class="box">${L.map(x=>row(x[0],x[1])).join('')}</div><div class="box" style="margin-top:12px"><div class="row act" data-u="reg"><span>Register this phone again</span></div><div class="row act" data-u="again"><span>Run the check again</span></div></div>`;
+  };
+  run();
+  m.addEventListener('click',async e=>{const t=e.target.closest('[data-u]');if(!t)return;if(t.dataset.u==='x'){m.remove();return}
+    if(t.dataset.u==='reg'){b.innerHTML='<p class="sub">Registering…</p>';store.del('strm.pushErr');await enableNotifications();setTimeout(run,3500)}
+    else if(t.dataset.u==='again')run()});
 }
 function devicesModal(){
   const m=modal('Devices'),b=$('.mbody',m);
@@ -1469,7 +1516,7 @@ function openResults(q){
   m.addEventListener('click',e=>{if(e.target.closest('[data-s="x"]'))m.remove()});
 }
 /* ---------- video page + player ---------- */
-let D=null;const PL={q:0,base:1,hideT:0,bufT:0,lpT:0,ratio:S.set.ratio||'orig',resume:0,sub:'',auto:true,stalls:[],lastSwitch:0,good:0,abrT:0};
+let D=null;const PL={q:0,base:1,hideT:0,bufT:0,lpT:0,ratio:S.set.ratio||'orig',srcTok:0,metaFn:null,resume:0,sub:'',auto:true,stalls:[],lastSwitch:0,good:0,abrT:0};
 const cur=()=>ser(D.id);
 const V=()=>$('#vid');
 const TINY={};
@@ -1500,15 +1547,18 @@ async function resolveSrc(){
   const dl=S.downloads.find(x=>x.done&&x.id===D.id&&x.s===D.s&&x.n===D.n&&x.lang===D.lang&&x.q===PL.q);
   if(D.offline&&D.localUrl)return D.localUrl;
   if(dl){try{return await dlUrl(dl)}catch(e){}}
-  if(!navigator.onLine){toast('No internet. Only downloaded videos can play.');return''}
+  if(!navigator.onLine){toast(DL_ON?'No internet. Only downloaded videos can play.':'You are offline');return''}
   const f=epObj(cur(),D.s,D.n).files[D.lang][PL.q];if(!f)return'';
   return API+'/api/video?f='+encodeURIComponent(f.name)+'&t='+encodeURIComponent(TOKEN);
 }
 async function setSrc(resumeAt,play,msg){
-  const v=V();if(!v)return;const st0=$('#stage');st0&&st0.classList.remove('vready');showBuf(msg||'Loading…');
-  const url=await resolveSrc();if(!V()||!url){hideBuf();return}
+  const v=V();if(!v)return;const tok=++PL.srcTok;
+  if(PL.metaFn){v.removeEventListener('loadedmetadata',PL.metaFn);PL.metaFn=null}
+  const st0=$('#stage');st0&&st0.classList.remove('vready');if(WP.c)WP.c.style.opacity='0';showBuf(msg||'Loading…');
+  const url=await resolveSrc();if(tok!==PL.srcTok)return;if(!V()||!url){hideBuf();return}
   v.src=url;v.volume=S.set.volume;v.muted=false;v.defaultPlaybackRate=PL.base;v.playbackRate=PL.base;
-  v.addEventListener('loadedmetadata',()=>{if(resumeAt)try{v.currentTime=resumeAt}catch(e){}v.playbackRate=PL.base;if(play)v.play().catch(()=>{})},{once:true});
+  const fn=()=>{if(tok!==PL.srcTok)return;PL.metaFn=null;if(resumeAt)try{v.currentTime=resumeAt}catch(e){}v.playbackRate=PL.base;applyRatio();if(play)v.play().catch(()=>{})};
+  PL.metaFn=fn;v.addEventListener('loadedmetadata',fn,{once:true});
 }
 function srt2vtt(t){return 'WEBVTT\n\n'+t.replace(/\r+/g,'').replace(/(\d+:\d+:\d+),(\d+)/g,'$1.$2')}
 const SUBC={};
@@ -1564,10 +1614,10 @@ function barsSync(visible){
   const old=()=>{NP('StatusBar',visible?'show':'hide').catch(()=>{})};
   IMM('bars',{visible}).catch(old);
 }
-function applyRatio(){
+function applyRatioBase(){
   const pl=$('#pl'),v=V(),st=$('#stage');if(!pl||!v||!st)return;
   const art=st.querySelector('.art');
-  if(!pl.classList.contains('fs')){v.style.cssText='';if(art){art.style.inset='';art.style.left=art.style.top=art.style.width=art.style.height=''}return}
+  if(!pl.classList.contains('fs')){v.style.cssText='';if(v.videoWidth&&v.videoHeight&&v.videoWidth/v.videoHeight<1.76)v.style.objectFit='cover';if(art){art.style.inset='';art.style.left=art.style.top=art.style.width=art.style.height=''}return}
   const W=st.clientWidth,H=st.clientHeight;if(!W||!H)return;
   let w,h,fit=PL.ratio==='orig'?'contain':'cover';
   if(PL.ratio==='fill'){w=W;h=H;fit='cover'}
@@ -1578,6 +1628,69 @@ function applyRatio(){
   if(art){art.style.inset='auto';art.style.left=((W-w)/2)+'px';art.style.top=((H-h)/2)+'px';art.style.width=w+'px';art.style.height=h+'px'}
   v.style.cssText='position:absolute;left:50%;top:50%;width:'+w+'px;height:'+h+'px;transform:translate(-50%,-50%);object-fit:'+fit+';background:transparent';
 }
+/* a picture narrower than the chosen shape (16:9 in the small player, 16:9 / 4:3 / 21:9 in fullscreen) is drawn on a canvas with a smart stretch:
+   the middle keeps its real shape and only the sides are pulled out, so nothing is cut and nothing looks long or thin */
+const WP={c:null,on:false,rv:0,raf:0,dirty:true,bad:false,n:0,ms:0};
+function warpStop(){
+  WP.on=false;const v=V();
+  try{if(WP.rv&&v&&v.cancelVideoFrameCallback)v.cancelVideoFrameCallback(WP.rv)}catch(e){}
+  try{if(WP.raf)cancelAnimationFrame(WP.raf)}catch(e){}
+  WP.rv=0;WP.raf=0;if(WP.c){WP.c.remove();WP.c=null}
+}
+function warpCue(ctx,v,W,H){
+  if(!PL.sub)return;
+  let txt='';
+  [...v.textTracks].forEach(t=>{if(t.mode==='disabled'||!t.activeCues)return;for(const q of t.activeCues)txt+=(txt?'\n':'')+String(q.text||'').replace(/<[^>]+>/g,'')});
+  if(!txt)return;
+  const fs=Math.max(14,Math.round(H*.06));
+  ctx.font='600 '+fs+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='alphabetic';ctx.lineJoin='round';ctx.lineWidth=Math.max(3,fs*.22);ctx.strokeStyle='rgba(0,0,0,.9)';ctx.fillStyle='#fff';
+  const ls=txt.split('\n').slice(-3);let y=H-Math.round(H*.07);
+  for(let i=ls.length-1;i>=0;i--){ctx.strokeText(ls[i],W/2,y,W*.92);ctx.fillText(ls[i],W/2,y,W*.92);y-=Math.round(fs*1.25)}
+}
+function warpDraw(){
+  const c=WP.c,v=V();if(!c||!v||v.readyState<2||!v.videoWidth||!v.videoHeight)return;
+  try{
+    const t0=performance.now(),ctx=c.getContext('2d'),W=c.width,H=c.height,vw=v.videoWidth,vh=v.videoHeight;
+    const r=Math.min(.98,(vw/vh)/(W/H)),N=64;
+    for(let i=0;i<N;i++){
+      const u0=-1+2*i/N,u1=-1+2*(i+1)/N;
+      const x0=r*u0+(1-r)*u0*u0*u0,x1=r*u1+(1-r)*u1*u1*u1;
+      const d0=i===0?0:Math.round((x0+1)/2*W),d1=i===N-1?W:Math.round((x1+1)/2*W);
+      ctx.drawImage(v,(u0+1)/2*vw,0,(u1-u0)/2*vw,vh,d0,0,Math.max(1,d1-d0+(i<N-1?1:0)),H);
+    }
+    warpCue(ctx,v,W,H);
+    if(c.style.opacity!=='1')c.style.opacity='1';
+    // a phone that cannot draw fast enough keeps the plain (cropped) picture instead of stuttering
+    WP.n++;WP.ms+=performance.now()-t0;if(WP.n===90){if(WP.ms/WP.n>16){WP.bad=true;warpStop();applyRatioBase();return}WP.n=0;WP.ms=0}
+  }catch(e){WP.bad=true;warpStop();applyRatioBase()}
+}
+function warpTick(){
+  if(!WP.on)return;const v=V();
+  if(!v||!WP.c||!document.body.contains(WP.c)){warpStop();return}
+  if(!v.paused||WP.dirty||v.seeking){WP.dirty=false;warpDraw()}
+  if(!WP.on)return;
+  if(v.requestVideoFrameCallback)WP.rv=v.requestVideoFrameCallback(warpTick);else WP.raf=requestAnimationFrame(warpTick);
+}
+function warpUpdate(){
+  const pl=$('#pl'),v=V(),st=$('#stage');
+  if(WP.bad||!pl||!v||!st||!v.videoWidth||!v.videoHeight){warpStop();return}
+  const fs=pl.classList.contains('fs');let T=16/9;
+  if(fs){if(PL.ratio==='orig'||PL.ratio==='fill'){warpStop();return}T=({'16:9':16/9,'4:3':4/3,'21:9':21/9})[PL.ratio]||16/9}
+  if(!(v.videoWidth/v.videoHeight<T-.02)){warpStop();return}
+  let css;const W=st.clientWidth,H=st.clientHeight;if(!W||!H){warpStop();return}
+  let bw=W,bh=H;
+  if(fs){if(W/H>T){bh=H;bw=H*T}else{bw=W;bh=W/T}css='position:absolute;left:50%;top:50%;width:'+bw+'px;height:'+bh+'px;transform:translate(-50%,-50%);pointer-events:none'}
+  else css='position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+  if(!WP.c){const c=document.createElement('canvas');c.id='vwarp';c.style.opacity='0';v.insertAdjacentElement('afterend',c);WP.c=c}
+  const c=WP.c,op=c.style.opacity||'0';c.style.cssText=css+';opacity:'+op;
+  const dpr=Math.min(window.devicePixelRatio||1,2),nw=Math.round(bw*dpr),nh=Math.round(bh*dpr);
+  if(c.width!==nw||c.height!==nh){c.width=nw;c.height=nh}
+  v.style.opacity='0';
+  if(!v._wp){v._wp=1;['seeked','loadeddata','pause','play','playing'].forEach(ev=>v.addEventListener(ev,()=>{WP.dirty=true;if(WP.on)warpDraw()}))}
+  warpDraw();
+  if(!WP.on){WP.on=true;warpTick()}
+}
+function applyRatio(){applyRatioBase();warpUpdate()}
 function fitRot(){const pl=$('#pl');if(!pl)return;pl.classList.toggle('rot',pl.classList.contains('fs')&&innerHeight>innerWidth);applyRatio()}
 addEventListener('resize',fitRot);addEventListener('orientationchange',()=>setTimeout(fitRot,150));
 function fsToggle(on){
@@ -1594,7 +1707,7 @@ function bindPlayer(){
   v.addEventListener('play',()=>showCtl());v.addEventListener('pause',()=>showCtl());
   const rdy=()=>{const s=$('#stage');s&&s.classList.add('vready')};v.addEventListener('loadeddata',rdy);v.addEventListener('playing',rdy);v.addEventListener('canplay',rdy);v.addEventListener('timeupdate',()=>{if(v.currentTime>0.15)rdy()});
   v.addEventListener('waiting',()=>{if(!v.paused&&v.readyState>=1)PL.stalls.push(Date.now());showBuf('',350)});clearInterval(PL.abrT);PL.abrT=setInterval(abrTick,4000);v.addEventListener('playing',hideBuf);v.addEventListener('canplay',hideBuf);v.addEventListener('ended',ended);
-  v.addEventListener('error',()=>{if(!D)return;hideBuf();toast(navigator.onLine||D.offline?'This video could not be played':'No internet. Only downloaded videos can play.')});
+  v.addEventListener('error',()=>{if(!D)return;hideBuf();if(navigator.onLine||D.offline)toast('This video could not be played');else if(DL_ON)toast('No internet. Only downloaded videos can play.')});
   const skip=n=>{const x=V();x.currentTime=Math.max(0,Math.min(x.duration||1e9,x.currentTime+n));fx(n>0?'r':'l');showCtl()};PL.skip=skip;
   st.addEventListener('pointerdown',e=>{if(e.target.closest('.ctl button,.seek'))return;held=false;clearTimeout(ht);ht=setTimeout(()=>{held=true;const x=V();x.playbackRate=S.set.holdSpeed;$('#holdv').textContent=S.set.holdSpeed+'×';$('#hold').classList.add('on');if(x.paused)x.play().catch(()=>{})},450)});
   const up=()=>{clearTimeout(ht);if(held){held=false;V().playbackRate=PL.base;$('#hold').classList.remove('on')}};
@@ -1749,8 +1862,8 @@ async function setupPush(){
     if(!PUSH_ON){
       const C=window.Capacitor;
       const add=(ev,cb)=>{try{if(C&&typeof C.addListener==='function')return C.addListener('PushNotifications',ev,cb)}catch(e){}try{return plug('PushNotifications').addListener(ev,cb)}catch(e){}};
-      add('registration',x=>{if(x&&x.value){store.set('strm.pushTok',x.value);if(store.get('strm.notifOk',null)===true)api('/api/push/register',{json:{token:x.value,v:APP_VERSION}}).catch(()=>{})}});
-      add('registrationError',()=>{});
+      add('registration',x=>{if(x&&x.value){store.set('strm.pushTok',x.value);store.del('strm.pushErr');if(store.get('strm.notifOk',null)===true)api('/api/push/register',{json:{token:x.value,v:APP_VERSION}}).catch(()=>{})}});
+      add('registrationError',x=>{try{store.set('strm.pushErr',String((x&&(x.error||x.message))||'unknown error').slice(0,200))}catch(e){}});
       PUSH_ON=true;
     }
     await NP('PushNotifications','register');
@@ -1987,6 +2100,7 @@ const ACT={
   mode:()=>{S.mode=S.mode==='dev'?'customer':'dev';store.set('strm.mode',S.mode);if(S.tab==='upload')S.tab='me';drawNav();drawMe();toast(S.mode==='dev'?'Developer mode on':'Customer mode on')},
   ckeys:keysModal,
   devs:devicesModal,
+  notifchk:notifCheck,
   logout:async()=>{try{await api('/api/logout',{method:'POST'})}catch(e){}wipe();store.del('strm.mode');S.mode='customer';renderGate()},
   act:t=>{const k=t.dataset.k;
     if(k==='_clrdl'){S.downloads.forEach(d=>{abortDl(d.key);rmFile(d)});S.downloads=[];saveDl();drawMe();drawNav();toast('Downloads deleted')}
@@ -2018,7 +2132,7 @@ if(!isApp())setTimeout(installPopup,3800);
 setTimeout(checkUpdate,1200);setTimeout(checkUpdate,6000);setInterval(checkUpdate,60000);addEventListener('focus',()=>checkUpdate());document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate()});
 loadConfig().then(()=>{
   const un=store.get('strm.unlock',null);
-  if(TOKEN&&un&&un.kind){S.kind=un.kind;S.tag=un.tag||'';S.mode=un.kind==='dev'?store.get('strm.mode','dev'):'customer';renderMain();startBg();pollMe()}else renderGate();
+  if(TOKEN&&un&&un.kind){S.kind=un.kind;S.tag=un.tag||'';S.mode=un.kind==='dev'?store.get('strm.mode','dev'):'customer';renderMain();startBg();pollMe();restoreData()}else renderGate();
 });
 if('serviceWorker' in navigator&&!window.Capacitor&&location.protocol.indexOf('http')===0&&window.__SW)navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();
