@@ -478,6 +478,7 @@ const app=$('#app'),root=$('#root');
 /* VIDEO DOWNLOADS: false = switched off everywhere. To bring downloads back change this to true. */
 const DL_ON=false;
 const NATIVE=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());
+const IS_ANDROID=/Android/i.test(navigator.userAgent||'')||(NATIVE&&!!Capacitor.getPlatform&&Capacitor.getPlatform()==='android');
 const plug=n=>{try{return window.Capacitor.registerPlugin(n)}catch(e){return null}};
 if(NATIVE&&window.Capacitor.getPlatform&&window.Capacitor.getPlatform()==='android')document.documentElement.classList.add('and');
 const NP=(pl,m,o)=>{try{const C=window.Capacitor;if(C&&typeof C.nativePromise==='function')return C.nativePromise(pl,m,o||{});const p=plug(pl);return Promise.resolve(p[m](o||{}))}catch(e){return Promise.reject(e)}};
@@ -537,14 +538,14 @@ function cover(title,h1,h2,seed){
   return 'data:image/svg+xml;utf8,'+encodeURIComponent(svg);
 }
 /* constants + state */
-const APP_VERSION='5.4';
+const APP_VERSION='5.5';
 const SPEEDS=[.5,.75,1,1.25,1.5,2];
 const FEEDS={foryou:'For you',trending:'Trending',ongoing:'Ongoing',movies:'Movies'};
 const FEEDCAT={foryou:'For you',trending:'Trending',ongoing:'Ongoing',movies:'Movies'};
 const inCat=(s,c)=>(s.cats||[]).includes(c)||(c==='Movies'&&(s.cats||[]).includes('Movie'))||(c==='For you'&&(s.cats||[]).includes('Fan Dub'));
 const normCats=a=>[...new Set((a||[]).map(c=>c==='Movie'?'Movies':c).filter(c=>Object.values(FEEDCAT).includes(c)))];
 const FEEDCATS=Object.values(FEEDCAT);
-const RATIOS=[['orig','Original','Default'],['16:9','16:9','Stretches to 16:9'],['4:3','4:3',''],['21:9','21:9','Cinema'],['fill','Fill screen','Crops the edges']];
+const RATIOS=[['orig','Original','Default'],['16:9','16:9','No stretching'],['4:3','4:3',''],['21:9','21:9','Cinema'],['fill','Fill screen','Crops the edges']];
 const ratioLabel=r=>(RATIOS.find(x=>x[0]===r)||RATIOS[0])[1];
 const GENRES=[];
 const LANGS=['Hindi','English'];
@@ -859,7 +860,7 @@ function drawGrid(){const l=feedList();$('#grid').innerHTML=l.length?l.map(s=>ca
 let heroT=0;
 const heroItems=()=>(S.banners||(S.banners=store.get('strm.bn',[]))).map(b=>({b,s:ser(b.sid)})).filter(x=>x.s).slice(0,7);
 function drawHero(){
-  const h=$('#hero');if(!h)return;const l=heroItems();
+  const h=$('#hero');if(!h)return;const l=IS_ANDROID?heroItems():[];
   if(!l.length){h.innerHTML='';h.dataset.sig='';clearInterval(heroT);return}
   const sig=l.map(x=>x.s.id+':'+x.b.ts+':'+x.s.title+':'+(x.s.langs||[]).join()).join('|');
   if(h.dataset.sig===sig&&h.firstChild)return;h.dataset.sig=sig;
@@ -1568,7 +1569,7 @@ function applyRatio(){
   const art=st.querySelector('.art');
   if(!pl.classList.contains('fs')){v.style.cssText='';if(art){art.style.inset='';art.style.left=art.style.top=art.style.width=art.style.height=''}return}
   const W=st.clientWidth,H=st.clientHeight;if(!W||!H)return;
-  let w,h,fit=PL.ratio==='orig'?'contain':'fill';
+  let w,h,fit=PL.ratio==='orig'?'contain':'cover';
   if(PL.ratio==='fill'){w=W;h=H;fit='cover'}
   else{
     const q=PL.ratio==='orig'?((v.videoWidth&&v.videoHeight)?v.videoWidth/v.videoHeight:16/9):({'16:9':16/9,'4:3':4/3,'21:9':21/9}[PL.ratio]||16/9);
