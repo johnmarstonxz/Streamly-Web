@@ -299,8 +299,14 @@ video::cue{background:rgba(0,0,0,.65);color:#fff;font-size:1.15em}
 .amb .o2{right:-26vw;top:95vh;width:min(72vw,400px);height:min(72vw,400px);background:radial-gradient(circle,rgba(var(--acc-rgb),.85) 0,rgba(var(--acc-rgb),.3) 50%,transparent 70%);opacity:calc(.35 + var(--glow)*.4);animation:orbs 8s ease-in-out infinite alternate}
 .amb .o3{left:-28vw;top:175vh;width:min(72vw,400px);height:min(72vw,400px);background:radial-gradient(circle,rgba(var(--acc-rgb),.8) 0,rgba(var(--acc-rgb),.28) 50%,transparent 70%);opacity:calc(.3 + var(--glow)*.4);animation:orbs 7s ease-in-out infinite alternate-reverse}
 @keyframes orbs{to{transform:scale(1.1)}}
-.msg.new{animation:msgin .34s cubic-bezier(.2,1.25,.4,1)}
-@keyframes msgin{from{opacity:0;transform:translateY(16px) scale(.9)}}
+.msg.new{animation:msgin .42s cubic-bezier(.22,1,.36,1)}
+@keyframes msgin{from{opacity:0;transform:translateY(18px) scale(.94)}}
+.msg.new.me{animation-name:msginme}@keyframes msginme{from{opacity:0;transform:translate(14px,18px) scale(.94)}}
+.mcol{display:flex;flex-direction:column;min-width:0;max-width:78%}.msg.me .mcol{align-items:flex-end}.mcol>.bub{max-width:100%}
+.seenr{display:flex;gap:2px;margin:3px 2px 0;animation:seenin .4s ease}.seenr .sa{width:15px;height:15px;border-radius:50%;object-fit:cover;background:var(--sf2);color:#fff;font-style:normal;font-size:.55rem;display:grid;place-items:center;overflow:hidden}@keyframes seenin{from{opacity:0;transform:translateY(-5px) scale(.7)}}
+.msg.pend .bub{opacity:.78}
+.slowmsg{position:absolute;left:50%;bottom:24%;transform:translateX(-50%) translateY(6px);z-index:3;display:flex;align-items:center;gap:8px;padding:7px 14px;border-radius:99px;background:rgba(14,11,22,.74);backdrop-filter:blur(8px);color:#fff;font-size:.76rem;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .4s ease,transform .4s ease}
+.slowmsg.on{opacity:1;transform:translateX(-50%)}.slowmsg i{width:8px;height:8px;border-radius:50%;background:#f5b53d;animation:slowp 1.3s ease-in-out infinite}.slowmsg em{font-style:normal;opacity:.65}@keyframes slowp{50%{opacity:.35;transform:scale(.7)}}
 .msg.new.me .bub{transform-origin:100% 100%}.msg.new:not(.me) .bub{transform-origin:0 100%}
 .cin input{border-radius:99px;padding:12px 18px;background:var(--sf);border:1px solid var(--line);color:var(--tx);caret-color:var(--acc);outline:0;transition:border-color .2s,box-shadow .2s}
 .cin input:focus{border-color:rgba(var(--acc-rgb),.7);box-shadow:0 0 0 3px rgba(var(--acc-rgb),.18)}
@@ -539,7 +545,7 @@ function cover(title,h1,h2,seed){
   return 'data:image/svg+xml;utf8,'+encodeURIComponent(svg);
 }
 /* constants + state */
-const APP_VERSION='5.8';
+const APP_VERSION='5.9';
 const SPEEDS=[.5,.75,1,1.25,1.5,2];
 const FEEDS={foryou:'For you',trending:'Trending',ongoing:'Ongoing',movies:'Movies'};
 const FEEDCAT={foryou:'For you',trending:'Trending',ongoing:'Ongoing',movies:'Movies'};
@@ -982,12 +988,20 @@ async function chatPoll(sc){
     if(m.tomb){if(i>=0){c.msgs.splice(i,1);ch++}continue}
     if(i>=0)c.msgs[i]=m;else c.msgs.push(m);ch++;
   }
+  if(Array.isArray(r.seen)){const sj=JSON.stringify(r.seen);if(sj!==c.seenJ){c.seenJ=sj;c.seen=r.seen;ch++}}
   c.msgs.sort((a,b)=>a.id-b.id);c.loaded=true;if(sc==='chat'&&(ch||!c.saved)){c.saved=true;saveChatCache(c)}return ch;
 }
-function bubble(m,isNew){
+function msgTime(ts){
+  const d=new Date(ts),n=new Date(),tm=d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',hour12:true});
+  const d0=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()).getTime(),diff=Math.round((d0(n)-d0(d))/864e5);
+  const day=diff<=0?'Today':diff===1?'Yesterday':d.toLocaleDateString('en-GB',d.getFullYear()!==n.getFullYear()?{day:'numeric',month:'short',year:'numeric'}:{day:'numeric',month:'short'});
+  return day+', '+tm;
+}
+function seenHTML(us){return us&&us.length?`<div class="seenr">${us.map(u=>u.avatar?`<img class="sa" src="${u.avatar}" alt="" title="${esc(u.name)}">`:`<i class="sa" title="${esc(u.name)}">${esc((u.name||'?')[0].toUpperCase())}</i>`).join('')}</div>`:''}
+function bubble(m,isNew,seenU,pend){
   const av=m.avatar?`<img class="av" src="${m.avatar}" alt="">`:`<i class="av">${esc((m.name||'?')[0].toUpperCase())}</i>`;
-  const t=new Date(m.ts).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
-  return `<div class="msg ${m.mine?'me':''} ${isNew?'new':''}" data-mid="${m.id}">${m.mine?'':av}<div class="bub ${m.mine?'me':''} ${m.deleted?'del':''}"><small><b>${esc(m.name)}</b>${m.kind==='dev'?'<span class="tag">Dev</span>':''}<span>${t}</span>${m.edited?'<span class="ed">edited</span>':''}</small>${m.deleted?'<span class="dn">Deleted by the user. Only you can see this.</span>':''}<p>${esc(m.text)}</p></div>${m.mine?av:''}</div>`;
+  const t=msgTime(m.ts);
+  return `<div class="msg ${m.mine?'me':''} ${isNew?'new':''} ${pend?'pend':''}" data-mid="${m.id}">${m.mine?'':av}<div class="mcol"><div class="bub ${m.mine?'me':''} ${m.deleted?'del':''}"><small><b>${esc(m.name)}</b>${m.kind==='dev'?'<span class="tag">Dev</span>':''}<span>${t}</span>${m.edited?'<span class="ed">edited</span>':''}</small>${m.deleted?'<span class="dn">Deleted by the user. Only you can see this.</span>':''}<p>${esc(m.text)}</p></div>${seenHTML(seenU)}</div>${m.mine?av:''}</div>`;
 }
 function mountChat(hostEl,scope,ph,cls){
   MOUNT={host:hostEl,scope};hostEl.className=(cls||'')+' host';
@@ -998,9 +1012,27 @@ function paintMsgs(bottom){
   if(!MOUNT)return;const box=$('.msgs',MOUNT.host);if(!box)return;const c=chatState(MOUNT.scope);
   const near=box.scrollHeight-box.scrollTop-box.clientHeight<90;
   const first=!MOUNT.shown;if(first)MOUNT.shown=new Set();
-  box.innerHTML=c.msgs.length?c.msgs.map(m=>bubble(m,!first&&!MOUNT.shown.has(m.id))).join(''):(!c.loaded&&!MOUNT.err?'':MOUNT.err?`<div class="empty"><b>Chat is not working</b>${esc(S.srvOld?'The server is out of date. Update the server files and try again.':MOUNT.err)}</div>`:`<div class="empty"><b>No messages yet</b>Be the first to say hi.</div>`);
+  if(!c.msgs.length){
+    if(!box.querySelector('.pend'))box.innerHTML=(!c.loaded&&!MOUNT.err?'':MOUNT.err?`<div class="empty"><b>Chat is not working</b>${esc(S.srvOld?'The server is out of date. Update the server files and try again.':MOUNT.err)}</div>`:`<div class="empty"><b>No messages yet</b>Be the first to say hi.</div>`);
+  }else{
+    const emp=box.querySelector('.empty');if(emp)emp.remove();
+    const sm={};(c.seen||[]).forEach(u=>{let tg=null;for(const m of c.msgs){if(m.id<=u.id)tg=m;else break}if(tg)(sm[tg.id]=sm[tg.id]||[]).push(u)});
+    const have=new Map();box.querySelectorAll('.msg').forEach(e=>{if(!e.classList.contains('pend'))have.set(e.dataset.mid,e)});
+    const ids=new Set(c.msgs.map(m=>String(m.id)));
+    have.forEach((e,id)=>{if(!ids.has(id))e.remove()});
+    const mk=h=>{const t=document.createElement('div');t.innerHTML=h;return t.firstElementChild};
+    let prev=null;
+    for(const m of c.msgs){
+      const us=sm[m.id]||[],sig=[m.id,m.text,m.edited,m.deleted,m.name,m.avatar,us.map(u=>u.name+u.avatar).join('|')].join('\u0001');
+      let e=have.get(String(m.id));
+      if(!e){e=mk(bubble(m,!first&&!MOUNT.shown.has(m.id),us));e.dataset.sig=sig;if(prev)prev.after(e);else box.prepend(e)}
+      else if(e.dataset.sig!==sig){const n=mk(bubble(m,false,us));n.dataset.sig=sig;e.replaceWith(n);e=n}
+      prev=e;
+    }
+    box.querySelectorAll('.msg.pend').forEach(e=>box.appendChild(e));
+  }
   c.msgs.forEach(m=>MOUNT.shown.add(m.id));
-  if(!MOUNT.host.classList.contains('cmb')&&(bottom||near))box.scrollTop=box.scrollHeight;
+  if(!MOUNT.host.classList.contains('cmb')&&(bottom||near)){if(first)box.scrollTop=box.scrollHeight;else box.scrollTo({top:box.scrollHeight,behavior:'smooth'})}
 }
 async function chatTick(){
   if(!MOUNT||!TOKEN||!navigator.onLine||document.hidden)return;const sc=MOUNT.scope;
@@ -1064,7 +1096,7 @@ function cardMenu(id){
 function manage(id){
   const s=ser(id);if(!s)return;const m=modal(s.title),b=$('.mbody',m);const last=s.seasons.length-1;
   const draw=()=>{const s=ser(id);if(!s){m.remove();return}
-    b.innerHTML=`<div class="cvrow"><div class="cvp" style="background-image:url('${s.cover}')"></div><div><b>${esc(s.title)}</b><div class="sub" style="padding:4px 0">${(s.langs||[]).join(', ')}</div><button class="btn2" data-u="edit">Edit details</button></div></div>`+s.seasons.map((se,i)=>`<h3 style="margin:18px 0 0">Season ${pad(i+1)} <small style="color:var(--tx2);font-weight:400">${se.done?'complete':'in progress'}</small></h3><div class="mchips">${se.eps.map(e=>`<button data-u="ep" data-s="${i+1}" data-n="${e.n}">EP ${e.n}${e.srcs&&e.srcs.length?' ⏳':''}</button>`).join('')}${!se.done&&i===s.seasons.length-1?`<button style="background:var(--acc);color:#fff" data-u="addep">+ Add EP ${se.eps.reduce((a,e)=>Math.max(a,e.n),0)+1}</button>`:''}</div>`).join('')+(s.seasons[s.seasons.length-1].done?`<p class="sub" style="padding:14px 0 6px">Season ${s.seasons.length} is complete.</p><button class="cta" data-u="addseason">Add Season ${s.seasons.length+1}</button>`:'')+`<button class="btn2 pill-red" style="margin-top:22px" data-u="delser">Delete whole series</button>`};
+    b.innerHTML=`<div class="cvrow"><div class="cvp" style="background-image:url('${s.cover}')"></div><div><b>${esc(s.title)}</b><div class="sub" style="padding:4px 0">${(s.langs||[]).join(', ')}</div><button class="btn2" data-u="edit">Edit details</button></div></div>`+s.seasons.map((se,i)=>`<h3 style="margin:18px 0 0">Season ${pad(i+1)} <small style="color:var(--tx2);font-weight:400">${se.done?'complete':'in progress'}</small></h3><div class="mchips">${se.eps.map(e=>`<button data-u="ep" data-s="${i+1}" data-n="${e.n}">EP ${e.n}${e.srcs&&e.srcs.length?' ⏳':''}</button>`).join('')}${!se.done&&i===s.seasons.length-1?`<button style="background:var(--acc);color:#fff" data-u="addep">+ Add EP ${(()=>{const have=new Set(se.eps.map(e=>e.n));let k=1;while(have.has(k))k++;return k})()}</button>`:''}</div>`).join('')+(s.seasons[s.seasons.length-1].done?`<p class="sub" style="padding:14px 0 6px">Season ${s.seasons.length} is complete.</p><button class="cta" data-u="addseason">Add Season ${s.seasons.length+1}</button>`:'')+`<button class="btn2 pill-red" style="margin-top:22px" data-u="delser">Delete whole series</button>`};
   draw();
   m.addEventListener('click',e=>{const t=e.target.closest('[data-u]');if(!t)return;const u=t.dataset.u,sr=ser(id);
     if(u==='x')m.remove();
@@ -1523,7 +1555,7 @@ function openResults(q){
   m.addEventListener('click',e=>{if(e.target.closest('[data-s="x"]'))m.remove()});
 }
 /* ---------- video page + player ---------- */
-let D=null;const PL={q:0,base:1,hideT:0,bufT:0,lpT:0,ratio:S.set.ratio||'orig',srcTok:0,metaFn:null,resume:0,sub:'',auto:true,stalls:[],lastSwitch:0,good:0,abrT:0};
+let D=null;const PL={q:0,base:1,hideT:0,bufT:0,lpT:0,ratio:S.set.ratio||'orig',srcTok:0,metaFn:null,slowT:0,retryT:0,errT0:0,errN:0,errKey:'',lastResume:0,userPaused:false,resume:0,sub:'',auto:true,stalls:[],lastSwitch:0,good:0,abrT:0};
 const cur=()=>ser(D.id);
 const V=()=>$('#vid');
 const TINY={};
@@ -1536,7 +1568,7 @@ function tinyCover(src){
   });
 }
 function paintArt(){const s=cur();if(!s)return;tinyCover(s.cover).then(u=>{const a=document.querySelector('#stage .art');if(a&&!a.style.backgroundImage)a.style.backgroundImage=u?`url(${u})`:`url('${s.cover}')`})}
-function playerHTML(){const s=cur();return`<div class="stage" id="stage"><div class="art"></div><img class="poster" src="${s.cover}" alt=""><video id="vid" playsinline preload="auto" poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></video><div class="fx l" id="fxl">« 10s</div><div class="fx r" id="fxr">10s »</div><div class="hold" id="hold">${ic('speed',16)}<span id="holdv">2×</span></div>
+function playerHTML(){const s=cur();return`<div class="stage" id="stage"><div class="art"></div><img class="poster" src="${s.cover}" alt=""><video id="vid" playsinline preload="auto" poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></video><div class="fx l" id="fxl">« 10s</div><div class="fx r" id="fxr">10s »</div><div class="hold" id="hold">${ic('speed',16)}<span id="holdv">2×</span></div><div class="slowmsg" id="slowmsg"><i></i><span>Slow internet connection</span><em>Still loading…</em></div>
 <div class="ctl show" id="ctl"><div class="ctop"><button class="ib" data-act="p-back" aria-label="Back">${ic('back',22)}</button><span class="ctitle" id="ctitle"></span></div>
 <div class="cmid"><button class="ib sk" data-act="p-skip" data-v="-10">−10</button><button class="ib big" data-act="p-play" id="ppb" aria-label="Play or pause">${ic('play',26)}</button><button class="ib sk" data-act="p-skip" data-v="10">+10</button></div>
 <div class="cbot"><div class="seekrow"><span id="tcur">0:00</span><input type="range" class="seek" id="seek" min="0" max="1" value="0" step="1" aria-label="Seek"><span id="tdur">0:00</span><button class="qbtn" data-act="p-q" id="qbtn" aria-label="Quality"></button><span class="volw"><button class="ib" data-act="p-vol" id="volb" aria-label="Volume">${ic(S.set.volume===0?'mute':'vol',20)}</button><div class="volp"><input type="range" id="vol" min="0" max="1" step="0.05" value="${S.set.volume}" aria-label="Volume"></div></span><button class="ib" data-act="p-fs" id="fsb" aria-label="Fullscreen">${ic('fs',20)}</button></div>
@@ -1546,10 +1578,10 @@ function pui(){
   sk.max=d||1;sk.value=v.currentTime||0;$('#tcur').textContent=fmt(v.currentTime);$('#tdur').textContent=fmt(d);
   $('#ppb').innerHTML=ic(v.paused?'play':'pause',26);$('#stage').classList.toggle('playing',!v.paused);const sp=$('#spl');if(sp)sp.textContent=PL.base+'×';
 }
-function showBuf(msg,delay){const st=$('#stage');if(!st)return;clearTimeout(PL.bufT);const go=()=>{const s2=$('#stage');if(!s2)return;s2.classList.add('buffering');const c=$('#ctl');c&&c.classList.add('show');clearTimeout(PL.hideT)};if(delay)PL.bufT=setTimeout(go,delay);else go()}
-function hideBuf(){clearTimeout(PL.bufT);const st=$('#stage');if(!st)return;const was=st.classList.contains('buffering');st.classList.remove('buffering');if(was)showCtl()}
+function showBuf(msg,delay){const st=$('#stage');if(!st)return;clearTimeout(PL.bufT);const go=()=>{const s2=$('#stage');if(!s2)return;s2.classList.add('buffering');const c=$('#ctl');c&&c.classList.add('show');clearTimeout(PL.hideT);if(!PL.slowT)PL.slowT=setTimeout(()=>{PL.slowT=0;const m=$('#slowmsg');if(m)m.classList.add('on')},12000)};if(delay)PL.bufT=setTimeout(go,delay);else go()}
+function hideBuf(){clearTimeout(PL.bufT);clearTimeout(PL.slowT);PL.slowT=0;const sm=$('#slowmsg');sm&&sm.classList.remove('on');const st=$('#stage');if(!st)return;const was=st.classList.contains('buffering');st.classList.remove('buffering');if(was)showCtl()}
 function showCtl(ms=2000){const c=$('#ctl');if(!c)return;c.classList.add('show');barsSync(true);clearTimeout(PL.hideT);const v=V();if(v&&!v.paused&&!(($('#stage')||{}).classList||{contains:()=>false}).contains('buffering'))PL.hideT=setTimeout(()=>{c.classList.remove('show');barsSync(false)},ms)}
-function ctitle(){const s=cur(),t=$('#ctitle');if(t)t.innerHTML=`<span class="pnm">${esc(s.title)} • </span>EP ${D.n}`;const q=$('#qbtn');if(q)q.textContent=PL.q?PL.q+'p':''}
+function ctitle(){const s=cur(),t=$('#ctitle');if(t)t.textContent='EP '+D.n;const q=$('#qbtn');if(q)q.textContent=PL.q?PL.q+'p':''}
 async function resolveSrc(){
   const dl=S.downloads.find(x=>x.done&&x.id===D.id&&x.s===D.s&&x.n===D.n&&x.lang===D.lang&&x.q===PL.q);
   if(D.offline&&D.localUrl)return D.localUrl;
@@ -1559,7 +1591,7 @@ async function resolveSrc(){
   return API+'/api/video?f='+encodeURIComponent(f.name)+'&t='+encodeURIComponent(TOKEN);
 }
 async function setSrc(resumeAt,play,msg){
-  const v=V();if(!v)return;const tok=++PL.srcTok;
+  const v=V();if(!v)return;const tok=++PL.srcTok;PL.lastResume=resumeAt||0;
   if(PL.metaFn){v.removeEventListener('loadedmetadata',PL.metaFn);PL.metaFn=null}
   const st0=$('#stage');st0&&st0.classList.remove('vready');if(WP.c)WP.c.style.opacity='0';showBuf(msg||'Loading…');
   const url=await resolveSrc();if(tok!==PL.srcTok)return;if(!V()||!url){hideBuf();return}
@@ -1714,7 +1746,20 @@ function bindPlayer(){
   v.addEventListener('play',()=>showCtl());v.addEventListener('pause',()=>showCtl());
   const rdy=()=>{const s=$('#stage');s&&s.classList.add('vready')};v.addEventListener('loadeddata',rdy);v.addEventListener('playing',rdy);v.addEventListener('canplay',rdy);v.addEventListener('timeupdate',()=>{if(v.currentTime>0.15)rdy()});
   v.addEventListener('waiting',()=>{if(!v.paused&&v.readyState>=1)PL.stalls.push(Date.now());showBuf('',350)});clearInterval(PL.abrT);PL.abrT=setInterval(abrTick,4000);v.addEventListener('playing',hideBuf);v.addEventListener('canplay',hideBuf);v.addEventListener('ended',ended);
-  v.addEventListener('error',()=>{if(!D)return;hideBuf();if(navigator.onLine||D.offline)toast('This video could not be played');else if(DL_ON)toast('No internet. Only downloaded videos can play.')});
+  v.addEventListener('error',()=>{
+    if(!D)return;
+    if(D.offline){hideBuf();toast('This video could not be played');return}
+    if(!navigator.onLine){hideBuf();if(DL_ON)toast('No internet. Only downloaded videos can play.');return}
+    if(v.error&&v.error.code===3){hideBuf();toast('This video could not be played');return}
+    /* a slow connection is not an error: keep loading and try again until the video plays (gives up only after 2 minutes) */
+    const key=D.id+':'+D.s+':'+D.n+':'+D.lang;
+    if(PL.errKey!==key||!PL.errT0){PL.errKey=key;PL.errT0=Date.now();PL.errN=0}
+    if(Date.now()-PL.errT0>120000){PL.errT0=0;hideBuf();toast('This video could not be played');return}
+    if(PL.retryT)return;
+    showBuf('');PL.errN++;
+    PL.retryT=setTimeout(()=>{PL.retryT=0;const vv=V();if(!vv||!D||PL.errKey!==key)return;setSrc(vv.currentTime>1?vv.currentTime:(PL.lastResume||0),!PL.userPaused,'Loading…')},Math.min(1200*PL.errN,5000));
+  });
+  v.addEventListener('playing',()=>{PL.errT0=0;PL.errN=0});
   const skip=n=>{const x=V();x.currentTime=Math.max(0,Math.min(x.duration||1e9,x.currentTime+n));fx(n>0?'r':'l');showCtl()};PL.skip=skip;
   st.addEventListener('pointerdown',e=>{if(e.target.closest('.ctl button,.seek'))return;held=false;clearTimeout(ht);ht=setTimeout(()=>{held=true;const x=V();x.playbackRate=S.set.holdSpeed;$('#holdv').textContent=S.set.holdSpeed+'×';$('#hold').classList.add('on');if(x.paused)x.play().catch(()=>{})},450)});
   const up=()=>{clearTimeout(ht);if(held){held=false;V().playbackRate=PL.base;$('#hold').classList.remove('on')}};
@@ -2068,7 +2113,7 @@ const ACT={
   feed:t=>{S.feed=t.dataset.v;S.q='';drawHome()},
   dosearch:()=>{const i=$('#q');i&&i.focus();drawGrid()},
   nav:t=>go(t.dataset.v),
-  'p-play':()=>{const v=V();v.paused?v.play().catch(()=>{}):v.pause()},
+  'p-play':()=>{const v=V();PL.userPaused=!v.paused;v.paused?v.play().catch(()=>{}):v.pause()},
   'p-skip':t=>PL.skip(+t.dataset.v),
   'p-back':()=>{if($('#pl').classList.contains('fs'))fsToggle(false);else closeDetail()},
   'p-fs':()=>fsToggle(),
@@ -2089,7 +2134,7 @@ const ACT={
     if(it.v==='ep')confirmDelete('Delete EP '+n+'?','Video files of this episode',()=>deleteEpisode(s.id,si,n));
     else confirmDelete('Delete "'+s.title+'"?','All seasons, episodes and video files',()=>deleteSeries(s.id))})},
   'd-langchip':t=>setLang(t.dataset.v),
-  'd-lang':()=>{if(D.offline)return;const s=cur(),ep=epObj(s,D.s,D.n),ls=seasonLangs(s,D.s);if(ls.length<2)return;sheet('Language',ls.map(l=>({t:labelOf(s,l,ep),v:l,on:l===D.lang})),it=>{if(it.v!==D.lang)setLang(it.v)})},
+  'd-lang':()=>{if(D.offline)return;const s=cur(),ep=epObj(s,D.s,D.n),ls=seasonLangs(s,D.s);if(ls.length<2)return;const se=s.seasons[D.s-1];sheet('Language',ls.map((l,i)=>({t:labelOf(s,l,ep),s:(n=>n+(n===1?' episode':' episodes'))(se.eps.filter(e=>epHas(e,l)).length),v:l,c:seasonColor(i+1),on:l===D.lang})),it=>{if(it.v!==D.lang)setLang(it.v)},undefined,true)},
   'd-season':()=>{const s=cur();sheet('Season',s.seasons.map((se,i)=>({t:'Season '+pad(i+1),s:se.eps.length+' episodes',v:i+1,c:seasonColor(i+1),on:i+1===D.s})),it=>pickSeason(it.v),undefined,true)},
   'd-chip':t=>{const v=t.dataset.v;if(v==='all'){epPopup();return}else{if(!epLangs(epObj(cur(),D.s,+v)).length){toast('This episode is still being prepared. Please check back soon.');return}D.n=+v;D.chip=+v;const ls=epLangs(epObj(cur(),D.s,D.n));if(!ls.includes(D.lang))D.lang=ls[0];loadEp()}drawDetail()},
   'd-ep':t=>{D.n=+t.dataset.v;const ls=epLangs(epObj(cur(),D.s,D.n));if(!ls.includes(D.lang))D.lang=ls[0];loadEp();drawDetail()},
@@ -2098,7 +2143,18 @@ const ACT={
   'dl-play':async t=>{const d=S.downloads.find(x=>x.key===t.dataset.key);if(!d)return;try{openDetail(d.id,{s:d.s,n:d.n,q:d.q,lang:d.lang,localUrl:await dlUrl(d)})}catch(e){toast('File not found. Download it again.')}},
   'dl-pause':t=>{const d=S.downloads.find(x=>x.key===t.dataset.key);if(!d)return;if(d.paused){runDl(d.key)}else{d.paused=true;abortDl(d.key)}saveDl();drawDownloads()},
   'dl-del':t=>{const d=S.downloads.find(x=>x.key===t.dataset.key);if(!d)return;abortDl(d.key);rmFile(d);S.downloads=S.downloads.filter(x=>x!==d);saveDl();drawDownloads();drawNav()},
-  'chat-send':async()=>{if(!MOUNT)return;{const sb=$('.cin .cta',MOUNT.host);if(sb){sb.classList.remove('sent');void sb.offsetWidth;sb.classList.add('sent')}}const i=$('input',MOUNT.host),v=i.value.trim();if(!v)return;i.value='';try{await api('/api/chat',{json:{scope:MOUNT.scope,text:v,name:S.set.name}});await chatTick();paintMsgs(true)}catch(e){i.value=v;toast(e&&e.offline?'No internet':((e&&e.error)||'Could not send'))}},
+  'chat-send':async()=>{if(!MOUNT)return;{const sb=$('.cin .cta',MOUNT.host);if(sb){sb.classList.remove('sent');void sb.offsetWidth;sb.classList.add('sent')}}
+    const i=$('input',MOUNT.host),v=i.value.trim();if(!v)return;i.value='';
+    const box=$('.msgs',MOUNT.host),sc=MOUNT.scope,c=chatState(sc),tmp='p'+Date.now();
+    if(box){const em=box.querySelector('.empty');if(em)em.remove();const last=[...c.msgs].reverse().find(x=>x.mine);
+      box.insertAdjacentHTML('beforeend',bubble({id:tmp,name:S.set.name||'You',avatar:last?last.avatar:'',text:v,ts:Date.now(),mine:true,kind:S.kind},true,[],true));
+      if(!MOUNT.host.classList.contains('cmb'))box.scrollTo({top:box.scrollHeight,behavior:'smooth'})}
+    try{
+      const r=await api('/api/chat',{json:{scope:sc,text:v,name:S.set.name}});
+      const pe=box&&box.querySelector('.msg[data-mid="'+tmp+'"]');
+      if(pe){const ex=r&&r.id?box.querySelector('.msg[data-mid="'+r.id+'"]'):null;if(ex)pe.remove();else if(r&&r.id){pe.dataset.mid=r.id;pe.classList.remove('pend');if(MOUNT&&MOUNT.shown)MOUNT.shown.add(r.id)}}
+      await chatTick();paintMsgs(true)
+    }catch(e){const pe=box&&box.querySelector('.msg[data-mid="'+tmp+'"]');if(pe)pe.remove();i.value=v;toast(e&&e.offline?'No internet':((e&&e.error)||'Could not send'))}},
   tg:t=>{const k=t.dataset.k;S.set[k]=!S.set[k];saveSet();applySettings();drawMe()},
   pk:t=>{const k=t.dataset.k,row=SETS.flatMap(g=>g[1]).find(x=>x[0]===k);sheet(row[1],row[3].map(([v,l])=>({t:l,v,on:String(S.set[k])===String(v)})),it=>{S.set[k]=it.v;saveSet();applySettings();drawMe()})},
   acc:t=>{S.set.accent=t.dataset.v;if(S.set.theme==='custom')S.set.theme='dynamic';saveSet();applySettings();drawMe()},
