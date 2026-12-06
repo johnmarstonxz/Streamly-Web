@@ -79,6 +79,7 @@ background:radial-gradient(90% 45% at 50% -8%,rgba(var(--acc-rgb),calc(.12 + var
 .feeds button{padding:6px 0;color:var(--tx2);font-weight:600;position:relative}
 .feeds button{transition:color .25s ease}.feeds button.on{color:var(--tx)}.feeds button::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:3px;border-radius:3px;background:var(--acc);box-shadow:0 0 10px rgba(var(--acc-rgb),.8);transform:scaleX(0);opacity:0;transition:transform .4s cubic-bezier(.22,1,.36,1),opacity .2s ease}.feeds button.on::after{transform:scaleX(1);opacity:1}
 .grid.pop .card{animation:cardpop .6s cubic-bezier(.22,1,.36,1) both;animation-delay:calc(var(--i,0)*55ms)}@keyframes cardpop{from{opacity:0;transform:translateY(28px) scale(.9)}60%{opacity:1}to{opacity:1;transform:none}}
+.updbar{height:8px;border-radius:99px;background:rgba(255,255,255,.1);overflow:hidden;margin:2px 0 16px}.updbar i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,var(--acc),color-mix(in srgb,var(--acc) 55%,#fff));transition:width .35s ease}
 .movbar{display:flex;align-items:center;justify-content:center;width:100%;height:46px;margin:8px 0 4px;border-radius:12px;background:linear-gradient(90deg,rgba(var(--acc-rgb),.95),color-mix(in srgb,var(--acc) 55%,#fff));color:#fff;font-weight:700;letter-spacing:.05em;box-shadow:0 6px 18px rgba(var(--acc-rgb),.35)}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 10px;padding:12px 14px 22px}
 .card{min-width:0;cursor:pointer;content-visibility:auto;contain-intrinsic-size:auto 200px}
@@ -424,7 +425,7 @@ img{-webkit-user-drag:none}
 .srch .sugi{display:block;width:100%;text-align:left;padding:11px 8px;font-size:1.02rem;color:var(--tx);border-radius:10px}
 .srch .sugi:active,.srch .mi:active{background:var(--sf)}
 .srch .mlist{overflow-y:auto;padding:6px 16px}
-.srch .mi{display:block;width:100%;text-align:left;padding:13px 6px;font-size:1.02rem;color:var(--tx);border-bottom:1px solid var(--line)}
+.srch .mi{display:flex;align-items:center;gap:14px;width:100%;text-align:left;padding:9px 6px;font-size:1.02rem;color:var(--tx);border-bottom:1px solid var(--line)}.srch .mi .mpo{width:42px;height:60px;border-radius:8px;object-fit:cover;background:var(--sf);flex:none;box-shadow:0 3px 10px rgba(0,0,0,.35)}.srch .mi span{min-width:0;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .srp .grid{padding:12px 0}
 .sech{margin:14px 0 2px;font-size:1rem}
 @media (min-width:760px){.srp .mh,.srp .mbody{max-width:none;margin-left:0;margin-right:0;width:100%}.srp .mh{padding-left:22px;padding-right:22px}.srp .mbody{padding-left:26px;padding-right:26px}}
@@ -496,7 +497,7 @@ const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(M
 const BAKED_API='';
 let API=String(BAKED_API||window.STREAMLY_API||store.get('strm.api','')).replace(/\/+$/,'');
 let TOKEN=store.get('strm.tok','');
-const DEVICE=store.get('strm.dev',null)||(()=>{const d=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():String(Math.random()).slice(2)+Date.now();store.set('strm.dev',d);return d})();
+let DEVICE=store.get('strm.dev',null)||(()=>{const d=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():String(Math.random()).slice(2)+Date.now();store.set('strm.dev',d);return d})();
 function guessDevName(){
   try{
     const ua=navigator.userAgent||'',pf=(navigator.userAgentData&&navigator.userAgentData.platform)||navigator.platform||'';
@@ -516,7 +517,7 @@ function guessDevName(){
 }
 let DEVNAME=store.get('strm.dname',null)||guessDevName(),dnSent='';
 if(NATIVE&&window.Capacitor.getPlatform&&window.Capacitor.getPlatform()==='android'){
-  IMM('device').then(r=>{if(r&&r.name){DEVNAME=String(r.name).slice(0,60);store.set('strm.dname',DEVNAME)}}).catch(()=>{});
+  IMM('device').then(r=>{if(r&&r.name){DEVNAME=String(r.name).slice(0,60);store.set('strm.dname',DEVNAME)}if(r&&r.id){const nd='a:'+String(r.id).slice(0,40);if(nd!==DEVICE){DEVICE=nd;store.set('strm.dev',nd)}}}).catch(()=>{});
   IMM('edge').then(r=>{if(r&&r.on)document.documentElement.style.setProperty('--sat',(+r.top||0)+'px')}).catch(()=>{});
 }
 const CONFIG_URL='https://johnmarstonxz.github.io/Streamly-Web/config.js';
@@ -547,7 +548,7 @@ function cover(title,h1,h2,seed){
   return 'data:image/svg+xml;utf8,'+encodeURIComponent(svg);
 }
 /* constants + state */
-const APP_VERSION='6.0';
+const APP_VERSION='6.1';
 const SPEEDS=[.5,.75,1,1.25,1.5,2];
 const FEEDS={foryou:'For you',trending:'Trending',ongoing:'Ongoing',movies:'Movies'};
 const FEEDCAT={foryou:'For you',trending:'Trending',ongoing:'Ongoing',movies:'Movies'};
@@ -683,7 +684,8 @@ async function loadCatalog(force){
   }catch(e){}
 }
 function refreshView(){const t=S.tab;if(t==='home'&&$('#grid')){const lg=$('#langs');if(lg&&S.feed==='foryou')lg.innerHTML=langChips();drawHero();drawGrid()}else if(t==='playlist')drawPlaylist();else if(t==='upload')drawUpload();else if(t==='downloads')drawDownloads()}
-async function pollMe(){if(!TOKEN||!navigator.onLine)return;try{const nm=DEVNAME;const r=await api('/api/me'+(nm!==dnSent?'?dn='+encodeURIComponent(nm):''));dnSent=nm;if((r.tag||'')!==(S.tag||'')){S.tag=r.tag||'';const u=store.get('strm.unlock',{});u.tag=S.tag;store.set('strm.unlock',u);if(S.tab==='me'&&$('.prof'))drawMe()}}catch(e){}}
+let dvSent='';
+async function pollMe(){if(!TOKEN||!navigator.onLine)return;try{const nm=DEVNAME,dq=[];if(nm!==dnSent)dq.push('dn='+encodeURIComponent(nm));if(DEVICE!==dvSent&&DEVICE.indexOf('a:')===0)dq.push('dv='+encodeURIComponent(DEVICE));const r=await api('/api/me'+(dq.length?'?'+dq.join('&'):''));dnSent=nm;if(DEVICE.indexOf('a:')===0)dvSent=DEVICE;if((r.tag||'')!==(S.tag||'')){S.tag=r.tag||'';const u=store.get('strm.unlock',{});u.tag=S.tag;store.set('strm.unlock',u);if(S.tab==='me'&&$('.prof'))drawMe()}}catch(e){}}
 async function pollUnread(){
   if(!TOKEN||!navigator.onLine||S.tab==='chats')return;
   try{
@@ -1545,7 +1547,7 @@ function openSearch(){
   const drawSug=()=>{body.innerHTML=`<div class="sempty"><div class="sico">${ic('search',34)}</div><p>Search movies and series</p></div>`};
   const drawMatches=q=>{
     const l=similar(q).slice(0,12);
-    body.innerHTML=l.length?`<div class="mlist">${l.map(x=>`<button class="mi" data-s="go" data-t="${esc(x.title)}">${esc(x.title)}</button>`).join('')}</div>`:`<div class="mlist"><p class="sub" style="padding:14px 4px">No matching title</p></div>`;
+    body.innerHTML=l.length?`<div class="mlist">${l.map(x=>`<button class="mi" data-s="go" data-t="${esc(x.title)}"><img class="mpo" src="${x.cover}" alt="" loading="lazy" decoding="async"><span>${esc(x.title)}</span></button>`).join('')}</div>`:`<div class="mlist"><p class="sub" style="padding:14px 4px">No matching title</p></div>`;
   };
   inp.addEventListener('input',()=>{const q=inp.value.trim();q?drawMatches(q):drawSug()});
   inp.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();const q=inp.value.trim();if(q){inp.blur();openResults(q)}}});
@@ -1923,8 +1925,44 @@ async function checkUpdate(){
   }catch(e){}
 }
 const openDl=()=>{window.open(SITE+'downloads.html','_blank')};
+let UPD_W=null,UPD_VER='',updBusy=false;
+/* Android: download the new APK inside the app and hand it to the installer (needs the app built with plugin version 4 or newer) */
+async function inAppUpdate(){
+  if(updBusy)return true;
+  const box=UPD_W&&UPD_W.isConnected?UPD_W.querySelector('.sh'):null;if(!box)return false;
+  let info=null;try{info=await IMM('info')}catch(e){}
+  if(!info||!(info.v>=4))return false;
+  updBusy=true;
+  const draw=(title,text,pct,btns)=>{box.innerHTML=`<div style="display:flex;justify-content:center">${logo(64)}</div><h4 style="margin:14px 0 4px;font-size:1.2rem">${title}</h4><p class="sub updtxt" style="padding:0 0 14px;font-size:.92rem">${text}</p>${pct===null?'':`<div class="updbar"><i style="width:${pct}%"></i></div>`}${(btns||[]).map((b,i)=>`<button class="${i?'btn2':'cta'}" style="width:100%;${i?'margin-top:10px':''}" data-i="${b[1]}">${b[0]}</button>`).join('')}`};
+  const fail=m=>{updBusy=false;draw('Update problem',m,null,[['Try again','up'],['Open download page','page']]);return true};
+  try{
+    draw('Updating Streamly','Getting the new version…',0);
+    let url='',ver='';
+    try{const r=await fetch('https://api.github.com/repos/johnmarstonxz/Streamly-Downloads/releases/latest',{cache:'no-store'});const j=await r.json();const a=(j.assets||[]).find(x=>/^Streamly-Android-v[\d.]+\.apk$/.test(x.name));if(a){url=a.browser_download_url;ver=(a.name.match(/v([\d.]+)\.apk$/)||[])[1]||''}}catch(e){}
+    if(!url)return fail('The update file could not be found. Please check your internet and try again.');
+    if(UPD_VER&&ver&&vcmp(ver,UPD_VER)<0)return fail('The new version is still being prepared. Please try again in a few minutes.');
+    let can={ok:true};try{can=await IMM('apkCan')}catch(e){}
+    if(can&&can.ok===false){IMM('apkAllow').catch(()=>{});updBusy=false;draw('Allow updates','Android needs your permission to install the update. Turn on the switch for Streamly on the screen that opened, then come back here and tap Update again.',null,[['Update again','up'],['Open download page','page']]);return true}
+    await IMM('apkDownload',{url});
+    for(;;){
+      await new Promise(r=>setTimeout(r,400));
+      let s=null;try{s=await IMM('apkStatus')}catch(e){}
+      if(!s)return fail('Something went wrong. Please try again.');
+      if(s.state==='error')return fail('The download stopped ('+esc(String(s.err||'error'))+'). Please check your internet and try again.');
+      if(s.state==='done')break;
+      const pct=s.total>0?Math.min(99,Math.floor(s.got*100/s.total)):0,t=box.querySelector('.updtxt'),f=box.querySelector('.updbar i');
+      if(t)t.textContent='Downloading… '+pct+'%'+(s.total>0?'  ('+Math.round(s.got/1048576)+' of '+Math.round(s.total/1048576)+' MB)':'');
+      if(f)f.style.width=pct+'%';
+    }
+    draw('Almost done','Tap Install on the next screen.',100);
+    await IMM('apkInstall');
+    updBusy=false;
+    draw('Installing','Tap Install when Android asks. If you closed that screen, tap the button below.',100,[['Install again','inst'],['Open download page','page']]);
+    return true;
+  }catch(e){return fail('Something went wrong. Please try again.')}
+}
 async function doUpdate(){
-  if(NATIVE){openDl();return}
+  if(NATIVE){if(await inAppUpdate())return;openDl();return}
   if(location.protocol==='file:'){window.open(SITE,'_blank');return}
   try{(await navigator.serviceWorker.getRegistrations()).forEach(r=>r.unregister());(await caches.keys()).forEach(k=>caches.delete(k))}catch(e){}
   location.reload();
@@ -2060,17 +2098,17 @@ function pickSeason(n){
   ctrDialog({title:'Season '+pad(n),text:'Season '+pad(n)+' isn&rsquo;t released in '+L(D.lang)+' yet, so you can enjoy it with the official '+other.map(L).join(' or ')+' version.',buttons:[{t:'Watch in '+other[0],primary:true},{t:'Stay on Season '+pad(D.s)}]}).then(v=>{if(v===0)go()});
 }
 function showUpdate(j,must){
-  updShown=true;
+  updShown=true;UPD_VER=j.version;
   const installed=NATIVE||location.protocol==='file:';
   const w=el(must
     ?`<div class="shw lock" id="forceupd" style="z-index:990"><div class="shb" style="background:#07050c;opacity:1"></div><div class="sh" style="text-align:center;padding:26px 22px calc(22px + env(safe-area-inset-bottom,0px))"><div style="display:flex;justify-content:center">${logo(64)}</div><h4 style="margin:14px 0 4px;font-size:1.2rem">Update required</h4><p class="sub" style="padding:0 0 18px;font-size:.92rem">A new version of Streamly is available. To continue using the app, please update it now.</p><button class="cta" style="width:100%" data-i="up">Update the app</button>${installed?'<button class="btn2" style="width:100%;margin-top:10px" data-i="close">Exit the app</button>':''}</div></div>`
     :`<div class="shw" style="z-index:950"><div class="shb"></div><div class="sh" style="text-align:center;padding:24px 20px calc(20px + env(safe-area-inset-bottom,0px))"><div style="display:flex;justify-content:center">${logo(64)}</div><h4 style="margin:14px 0 4px;font-size:1.2rem">New update available</h4><p class="sub" style="padding:0 0 18px;font-size:.92rem">A new version of Streamly is ready. Update now to keep everything running smoothly.</p><button class="cta" style="width:100%" data-i="up">Update now</button><button class="btn2" style="width:100%;margin-top:10px" data-i="later">Later</button>${installed?'<p class="sub" style="padding:10px 0 0;font-size:.78rem">If you choose Later, we will remind you in 5 minutes. After that, the update is required to continue.</p>':''}</div></div>`);
-  app.appendChild(w);
+  app.appendChild(w);UPD_W=w;
   const later=()=>{if(installed){store.set('strm.updLaterAt',{v:j.version,t:Date.now()});setTimeout(checkUpdate,LATER_MS+300)}else{store.set('strm.updSkip',j.version);store.set('strm.updUntil',Date.now()+864e5)}w.remove();updShown=false};
   w.addEventListener('click',e=>{
     if(!must&&e.target.classList.contains('shb')){later();return}
     const b=e.target.closest('[data-i]');if(!b)return;
-    if(b.dataset.i==='later')later();else if(b.dataset.i==='close')closeApp();else doUpdate();
+    if(b.dataset.i==='later')later();else if(b.dataset.i==='close')closeApp();else if(b.dataset.i==='page')openDl();else if(b.dataset.i==='inst')IMM('apkInstall').catch(()=>{});else doUpdate();
   });
 }
 /* ---------- "Get the app" popup (website only) ---------- */
