@@ -35,7 +35,7 @@ details{width:100%}summary{cursor:pointer;color:var(--tx2);font-size:.85rem;marg
   <div id="rec"></div>
   <h2>All downloads</h2>
   <div id="list"></div>
-  <div class="foot">Already installed? <a href="./">Open Streamly in your browser</a></div>
+  <div class="foot">Streamly plays only inside the app. Nothing can be watched on this website.</div>
 </div>
 <script>
 (()=>{
@@ -46,21 +46,19 @@ const isAndroid=/Android/i.test(ua),isIOS=/iPhone|iPad|iPod/i.test(ua)||(plat===
 const isWin=/Windows/i.test(ua),isMac=!isIOS&&/Mac/i.test(ua),isLinux=!isAndroid&&/Linux|X11/i.test(ua);
 const ITEMS=[
  {id:'android',ico:'🤖',name:'Android phone or tablet',file:'Streamly-Android.apk',btn:'Download APK',note:'Open the file when it finishes. If Android asks, allow installs from this browser. If Play Protect warns you, choose Install anyway.'},
- {id:'ios',ico:'📱',name:'iPhone and iPad',file:null,btn:'How to install',note:'Open this page in Safari, tap the Share button, then Add to Home Screen. Streamly then opens full screen like a normal app.',extra:{label:'Advanced: iPhone app file (.ipa)',file:'Streamly-iOS-unsigned.ipa',text:'This file is not signed by Apple. To use it, install it with a sideloading tool such as AltStore or Sideloadly using your Apple ID. For an easy install, use Add to Home Screen above.'}},
  {id:'win',ico:'🪟',name:'Windows laptop or desktop',file:'Streamly-Windows-Setup.exe',btn:'Download for Windows',note:'Run the file. If Windows protected your PC appears, choose More info, then Run anyway.'},
  {id:'linux',ico:'🐧',name:'Linux',file:'Streamly-Linux.AppImage',btn:'Download for Linux',note:'Right click the file, allow executing, then open it.'}
 ];
-const web={id:'web',ico:'🌐',name:'Use it in your browser',file:null,btn:'Open Streamly',note:'No download needed. In Chrome or Edge you can also install it from the address bar.'};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function card(it,rec){
-  const link=it.file?`<a class="btn" href="${REL_PAGE}" data-file="${it.file}">${esc(it.btn)}</a>`:(it.id==='web'?`<a class="btn alt" href="./">${esc(it.btn)}</a>`:'');
+  const link=it.file?`<a class="btn" href="${REL_PAGE}" data-file="${it.file}">${esc(it.btn)}</a>`:'';
   const extra=it.extra?`<details><summary>${esc(it.extra.label)}</summary><p>${esc(it.extra.text)}</p><p><a class="btn alt" href="${REL_PAGE}" data-file="${it.extra.file}">Download .ipa</a></p></details>`:'';
   return `<div class="card ${rec?'rec':''}"><div class="ico">${it.ico||'📱'}</div><div class="info">${rec?'<span class="tag">Recommended for your device</span>':''}<b>${esc(it.name)}</b><small>${esc(it.note)}</small></div>${link}${extra}</div>`;
 }
-let recId=isAndroid?'android':isIOS?'ios':isWin?'win':isLinux?'linux':'web';
-const rec=ITEMS.find(i=>i.id===recId)||web;
-document.getElementById('rec').innerHTML=card(rec,true);
-document.getElementById('list').innerHTML=[...ITEMS.filter(i=>i.id!==rec.id),web].map(i=>card(i,false)).join('');
+let recId=isAndroid?'android':isWin?'win':isLinux?'linux':'';
+const rec=ITEMS.find(i=>i.id===recId)||null;
+document.getElementById('rec').innerHTML=rec?card(rec,true):'<div class="card"><div class="ico">ℹ️</div><div class="info"><b>Streamly is an app</b><small>It plays only inside the Streamly app for Android, Windows and Linux. Choose a download below.</small></div></div>';
+document.getElementById('list').innerHTML=ITEMS.filter(i=>!rec||i.id!==rec.id).map(i=>card(i,false)).join('');
 const escRe=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 fetch(REL_API,{headers:{Accept:'application/vnd.github+json'}}).then(r=>r.json()).then(rel=>{
   const assets=(rel&&rel.assets)||[];let ver='';
